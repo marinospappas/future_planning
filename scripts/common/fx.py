@@ -103,7 +103,7 @@ class Converter:
                 "used": self.used, "fallback": self.fallback}
 
 
-def summary(days=180):
+def summary(days=365):
     """Latest CHF/EUR (euros per franc) and GBP/CHF (francs per pound) for the overview, with recent history."""
     try:
         df = rates()
@@ -130,5 +130,24 @@ def summary(days=180):
         hist = sr[sr.index > last_d - pd.Timedelta(days=days)]
         out["pairs"].append({"key": key, "label": label, "unit": unit, "last": float(sr.iloc[-1]),
                              "date": last_d.date(), "w1": ago(7), "m1": ago(30), "y1": ago(365),
+                             "avg": float(hist.mean()), "hi": float(hist.max()), "lo": float(hist.min()),
                              "hist": [[d.date(), float(v)] for d, v in hist.items()]})
     return out
+
+
+def average_rate(ccy, days=365):
+    """Average CHF per unit of the currency over the last `days` days of the rates file, or None."""
+    if ccy == "CHF":
+        return 1.0
+    try:
+        df = rates()
+    except Exception:
+        return None
+    col = PAIRS.get(ccy)
+    if df is None or col not in df.columns:
+        return None
+    s = df[col].dropna()
+    if s.empty:
+        return None
+    s = s[s.index > s.index[-1] - pd.Timedelta(days=days)]
+    return float(s.mean())

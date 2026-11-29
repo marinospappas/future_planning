@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pension &amp; expenses</title>
+<title>Pensions &amp; Expenses Dashboard</title>
 <style>
 :root{--bg:#0B1020;--panel:#121A31;--panel2:#0E152A;--line:#24304F;--line2:#1B2440;--tx:#E9EDF6;--mut:#9BA6C1;--mut2:#8892AE;--ok:#35D399;--bad:#FF6B6B;--warn:#F5B94F;--blue:#3B7BF0;--link:#90C2FF}
 *{box-sizing:border-box}
@@ -12,9 +12,10 @@ button{font:inherit;color:inherit}
 .mono{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace}
 header{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 24px;background:#0D1428;border-bottom:1px solid var(--line2)}
 header h1{margin:0;font-size:18px;font-weight:700;margin-right:10px}
-nav{display:flex;gap:4px}
+nav{display:flex;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:4px}
 nav button,.seg button{border:0;background:transparent;color:#C0C8DD;padding:8px 14px;border-radius:9px;cursor:pointer;font-weight:600}
-nav button.on{background:#1C2747;color:#fff}
+nav button:hover{background:#17213F;color:#fff}
+nav button.on{background:#F2F5FF;color:#0B1020;box-shadow:0 2px 12px rgba(242,245,255,.25)}
 .seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:3px}
 .seg button.on{background:var(--blue);color:#fff}
 .seg button.prod.on{background:#B4532A}
@@ -65,7 +66,7 @@ td.l,th.l{text-align:left}
 </head>
 <body>
 <header>
-  <h1>Pension &amp; expenses</h1>
+  <h1>Pensions &amp; Expenses Dashboard</h1>
   <nav id="nav"><button data-tab="overview" class="on">Overview</button><button data-tab="pension">Pension &amp; investments</button><button data-tab="expenses">Expenses</button></nav>
   <span class="sp"></span>
   <span id="yearPick"></span>
@@ -161,10 +162,11 @@ function fxCard(r) {                  // exchange rates from the markets project
     return `<span class="small mono" style="color:${Math.abs(pc) < 0.005 ? 'var(--mut)' : pc > 0 ? 'var(--ok)' : 'var(--bad)'}">${pc > 0 ? '+' : pc < 0 ? '−' : ''}${Math.abs(pc).toFixed(2)}%</span>`; };
   const spark = p => { const v = p.hist.map(h => h[1]); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v), H = 70, Y = x => H - 4 - (x - lo) / ((hi - lo) || 1) * (H - 8);
     const d = v.map((x, i) => (i ? 'L' : 'M') + (i / (v.length - 1) * 1000).toFixed(1) + ',' + Y(x).toFixed(1)).join(' ');
-    return `<div style="position:relative;margin:10px 0 2px 46px"><span class="small mono" style="position:absolute;right:calc(100% + 6px);top:0">${hi.toFixed(4)}</span><span class="small mono" style="position:absolute;right:calc(100% + 6px);bottom:0">${lo.toFixed(4)}</span><svg viewBox="0 0 1000 ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63"><path d="${d}" fill="none" stroke="#90C2FF" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="small" style="display:flex;justify-content:space-between"><span>${esc(p.hist[0][0])}</span><span>${esc(p.hist[p.hist.length - 1][0])}</span></div></div>`; };
-  return `<div class="card"><h2>Exchange rates</h2><div class="sub">Daily closes from the markets project · last 6 months</div><div class="g2" style="margin-top:12px">${r.pairs.map(p => `
+    return `<div style="position:relative;margin:10px 0 2px 46px"><span class="small mono" style="position:absolute;right:calc(100% + 6px);top:0">${hi.toFixed(4)}</span><span class="small mono" style="position:absolute;right:calc(100% + 6px);bottom:0">${lo.toFixed(4)}</span><svg viewBox="0 0 1000 ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63"><line x1="0" x2="1000" y1="${Y(p.avg).toFixed(1)}" y2="${Y(p.avg).toFixed(1)}" stroke="#F5B94F" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/><path d="${d}" fill="none" stroke="#90C2FF" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="small" style="display:flex;justify-content:space-between"><span>${esc(p.hist[0][0])}</span><span>${esc(p.hist[p.hist.length - 1][0])}</span></div></div>`; };
+  return `<div class="card"><h2>Exchange rates</h2><div class="sub">Daily closes from the markets project · last 12 months · dashed line = 12-month average</div><div class="g2" style="margin-top:12px">${r.pairs.map(p => `
     <div class="kpi"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${esc(p.label)}</b><span class="small">${esc(p.date)}</span></div>
       <div class="v mono">${p.last.toFixed(4)}</div><div class="small">${esc(p.unit)}</div>
+      <div class="small" style="margin-top:4px">12-month average <b class="mono" style="color:var(--tx)">${p.avg.toFixed(4)}</b> <span title="today against the 12-month average">(today ${chg(p.last, p.avg)})</span> · range ${p.lo.toFixed(4)}–${p.hi.toFixed(4)}</div>
       <div class="small" style="display:flex;gap:16px;margin-top:6px"><span>1 week ${chg(p.last, p.w1)}</span><span>1 month ${chg(p.last, p.m1)}</span><span>1 year ${chg(p.last, p.y1)}</span></div>
       ${spark(p)}</div>`).join('')}</div></div>`;
 }
@@ -217,36 +219,111 @@ function pPension(d) {
   let h = `${envBanner()}${errors(d)}<div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
     <div class="big">${s.on_track ? 'On track' : 'Not on track'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus))}</div>
     <div class="sub">End of ${s.year}: capital ${chf(last.capital)} against ${chf(last.required)} required for the remaining ${last.remaining_years} years.
-    Next year the capital supports withdrawals of ${chf(last.sustainable_next)} (plan ${chf(last.planned_next)}): <b>${last.adjust_next >= 0 ? 'you could take up to ' + chf(last.adjust_next) + ' more' : 'take ' + chf(-last.adjust_next) + ' less'}</b> to stay on plan.</div></div></div>
+    Next year the capital supports withdrawals of ${chf(last.sustainable_next)} (plan ${chf(last.planned_next)}): <b>${last.adjust_next >= 0 ? 'you could take up to ' + chf(last.adjust_next) + ' more' : 'take ' + chf(-last.adjust_next) + ' less'}</b> to stay on plan.${last.sustainable_spend_today ? ` In today's francs the capital and pensions together support spending of <b>${chf(last.sustainable_spend_today)} a year</b> (plan ${chf(st.Annual_Spending_Plan)}).` : ''}</div></div></div>
   <div class="g4"><div class="kpi"><div class="small">Capital end of ${s.year}</div><div class="v">${chf(last.capital)}</div></div>
     <div class="kpi"><div class="small">Required capital</div><div class="v">${chf(last.required)}</div></div>
     <div class="kpi"><div class="small">Money lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Left in ${p.end_year} (today's CHF)</div><div class="v">${chf(p.end_value_today)}</div><div class="small">if returns follow the plan</div></div></div>
-  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · gap ${chf(p.gap_today)} a year in today's CHF · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
+  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${chf(st.Annual_Spending_Plan)} a year in today's CHF, minus the pensions · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
     <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
     ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>
+  <div class="g2">${pensionsCard(p)}${potsCard(p)}</div>
   <div class="card"><h2>Year by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th>Capital</th><th>Required</th><th>Surplus / deficit</th><th class="l">Verdict</th><th>Withdrawn</th><th>Planned withdrawal</th><th>Sustainable next year</th><th>Adjust next year</th></tr></thead><tbody>
     ${p.years.map(y => `<tr><td>${y.year}</td><td>${n0(y.capital)}</td><td>${n0(y.required)}</td><td style="color:${y.on_track ? 'var(--ok)' : 'var(--bad)'}">${n0(y.surplus)}</td><td class="l">${y.on_track ? '<span class="tag t-ok">on track</span>' : '<span class="tag t-bad">deficit</span>'}</td><td>${y.year === p.start_year ? '–' : n0(y.withdrawn)}</td><td>${y.year === p.start_year ? '–' : n0(y.planned_withdrawal)}</td><td>${n0(y.sustainable_next)}</td><td style="color:${y.adjust_next >= 0 ? 'var(--ok)' : 'var(--bad)'}">${n0(y.adjust_next)}</td></tr>`).join('')}</tbody></table></div>
-    <div class="small">Required = what the capital must be at year end to pay the planned withdrawals (rising with inflation) until ${p.end_year}. Withdrawn comes from the Flows sheet or, if blank, the expense tracker.</div></div>
-  <div class="g2">${buckets(p)}${refill(p)}</div>
-  <div class="g2">${checks(p)}${flows(p)}</div>
-  <div class="card"><h2>Holdings at end of ${p.latest_year}</h2><table><thead><tr><th>Holding</th><th class="l">ISIN</th><th class="l">Account</th><th class="l">Bucket</th><th>Value</th><th>Cost</th><th>Unrealized gain</th></tr></thead><tbody>
-    ${p.holdings.map(x => `<tr><td>${esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')}</tbody></table></div>`;
+    <div class="small">Required = what the capital must be at year end to pay the planned withdrawals (spending rising with inflation, minus the pensions of each year) until ${p.end_year}. Withdrawn comes from the Flows sheet or, if blank, the expense tracker.</div></div>
+  ${actionPlan(p)}
+  <div class="g2">${buckets(p)}${checks(p)}</div>
+  ${flows(p)}
+  <div class="card"><h2>Holdings at end of ${p.latest_year}</h2><div class="scroll"><table><thead><tr><th>Pot</th><th class="l">Holding</th><th class="l">ISIN</th><th class="l">Account</th><th class="l">Bucket</th><th>Value CHF</th><th>In currency</th><th>Cost</th><th>Unrealized gain</th></tr></thead><tbody>
+    ${p.pots.map(pt => p.holdings.filter(x => x.pot === pt.name).map((x, i) => `<tr><td>${i ? '' : `<b>${esc(pt.name)}</b>`}</td><td class="l">${esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${x.currency !== 'CHF' && x.local_value != null ? esc(x.currency) + ' ' + n0(x.local_value) : ''}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')).join('')}</tbody></table></div>
+    <div class="small" style="margin-top:6px">GBP and EUR values are converted at the 31 December rate from the rates file.</div></div>`;
   return h;
 }
+function pensionsCard(p) {
+  const cp = p.cash_plan || [], xs = cp.map(c => c.year), fx = p.plan_fx || {}, src = p.plan_fx_source || {};
+  const used = [...new Set((p.pensions || []).map(x => x.currency).filter(c => c !== 'CHF'))];
+  const rows = (p.pensions || []).map(x => `<tr><td>${esc(x.name)}</td><td class="l">${esc(x.currency)}</td><td>${n0(x.amount)}</td><td class="l">${x.start ? esc(x.start.split('-').reverse().join('.')) : 'from the start'}${x.end ? ' – ' + esc(x.end.split('-').reverse().join('.')) : ''}</td><td class="l">${x.linked ? 'yes' : 'no'}</td><td>${n0(x.chf_today)}</td></tr>`).join('');
+  return `<div class="card"><h2>Pensions (plan)</h2><div class="sub">From the Pensions sheet · yearly amounts in today's money${used.length ? ' · ' + used.map(c => `${c} ${(fx[c] || 0).toFixed(4)} (${esc(src[c] || '')})`).join(', ') : ''}</div>
+    ${rows ? `<table style="margin-top:8px"><thead><tr><th>Pension</th><th class="l">Ccy</th><th>A year</th><th class="l">Paid</th><th class="l">Rises with inflation</th><th>CHF a year</th></tr></thead><tbody>${rows}</tbody></table>` : '<div style="margin-top:8px">No pensions entered yet.</div>'}
+    <div style="margin-top:12px">${lineChart([{name: 'Planned spending', vals: cp.map(c => c.spending), col: '#C9D2EA', dash: 1}, {name: 'Pensions', vals: cp.map(c => c.income), col: '#35D399', w: 2.5}, {name: 'Withdrawn from capital', vals: cp.map(c => c.withdrawal), col: '#F5B94F', w: 2.5}], xs, {h: 200})}</div>
+    <div class="legend" style="margin-top:6px"><span><span class="sw" style="background:#C9D2EA"></span>Planned spending</span><span><span class="sw" style="background:#35D399"></span>Pensions</span><span><span class="sw" style="background:#F5B94F"></span>Withdrawn from capital</span></div></div>`;
+}
+function potsCard(p) {
+  const pots = p.pots || [], tot = pots.reduce((a, x) => a + x.value, 0);
+  const role = x => x.locked ? `<span class="tag t-warn">locked until ${esc(String(x.locked_until).split('-').reverse().join('.'))}</span>` : x.role === 'Hold' ? '<span class="tag t-none">left as is</span>' : '<span class="tag t-ok">managed</span>';
+  const bk = ['Cash', 'Bonds', 'Gold', 'Growth'].filter(b => pots.some(x => x.buckets[b]));
+  return `<div class="card"><h2>Capital pots end of ${p.latest_year}</h2><div class="sub">From the Pots sheet · all pots count in the capital and the buckets; only managed, unlocked pots are sold for the refill</div>
+    <table style="margin-top:8px"><thead><tr><th>Pot</th><th class="l"></th>${bk.map(b => `<th>${b}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+    ${pots.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="l">${role(x)}</td>${bk.map(b => `<td>${x.buckets[b] ? n0(x.buckets[b]) : '–'}</td>`).join('')}<td><b>${n0(x.value)}</b> <span class="small">${tot ? (x.value / tot * 100).toFixed(0) + '%' : ''}</span></td></tr>`).join('')}
+    <tr><td><b>All pots</b></td><td></td>${bk.map(b => `<td><b>${n0(p.buckets[b])}</b></td>`).join('')}<td><b>${n0(tot)}</b></td></tr></tbody></table>
+    ${pots.filter(x => x.note).map(x => `<div class="small" style="margin-top:4px"><b>${esc(x.name)}</b>: ${esc(x.note)}</div>`).join('')}</div>`;
+}
+function actionPlan(p) {
+  const r = p.refill, pl = r.plan; if (!pl) return refill(p);
+  const col = {Cash: '#90C2FF', Bonds: '#F5B94F', Gold: '#FFD36B', Growth: '#35D399'};
+  const bk = pl.rows.filter(x => x.bucket !== 'Gold' || x.target || x.all_now);
+  const potNames = (pl.pots || []).map(esc).join(', ') || '–', others = (r.not_sold || []).map(x => esc(x.name)).join(', ');
+  const perf = `Shares ${pl.growth_change == null ? '–' : pct(pl.growth_change * 100)} and gold ${pl.gold_change == null ? '–' : pct(pl.gold_change * 100)} in ${pl.year - 1}`;
+  const rule = pl.good_year ? 'a good year for shares: cash is refilled from gold above its band, then from shares; the bond reserve is topped up from shares'
+    : 'a bad year for shares: shares are left to recover; cash is refilled from gold above its band, then from bonds; the bond reserve waits for a good year';
+  const st = (g, b) => Math.abs(g) < 500 ? '<span class="tag t-ok">at target</span>' : g < 0 ? `<span class="tag ${b === 'Bonds' && !pl.good_year ? 't-warn' : 't-bad'}">${chf(-g)} short</span>` : `<span class="tag t-under">${chf(g)} above</span>`;
+  const why = {Bonds: !pl.good_year ? 'waits for a good year for shares (rule: never sell shares after a fall)' : '', Growth: 'shares are the rest: they absorb what the other buckets do not need'};
+  const tradeRows = pl.trades.map(t => `<tr><td>${t.step}</td><td class="l"><span class="tag ${t.action === 'Sell' ? 't-bad' : 't-ok'}">${t.action}</span></td><td class="l"><span class="sw" style="background:${col[t.bucket]}"></span> ${esc(t.holding)}${t.isin ? ` <span class="small mono">${esc(t.isin)}</span>` : ''}</td><td class="l">${esc(t.bucket)}</td><td><b>${n0(Math.round(t.amount / 100) * 100)}</b></td><td>${t.gain == null ? '' : n0(t.gain)}</td><td class="l small" style="white-space:normal">${esc(t.why)}</td></tr>`).join('');
+  const holdRows = ['Cash', 'Bonds', 'Gold', 'Growth'].map(b => pl.holdings.filter(h => h.bucket === b).map(h => { const d = h.after - h.value;
+    return `<tr><td class="l"><span class="sw" style="background:${col[b]}"></span> ${esc(b)}</td><td class="l">${esc(h.holding)}</td><td>${n0(h.value)}</td><td style="color:${Math.abs(d) < 50 ? 'var(--mut)' : d > 0 ? 'var(--ok)' : 'var(--bad)'}">${Math.abs(d) < 50 ? '–' : (d > 0 ? 'buy ' : 'sell ') + n0(Math.round(Math.abs(d) / 100) * 100)}</td><td><b>${n0(h.after)}</b></td></tr>`; }).join('')).join('');
+  return `<div class="card"><h2>Action plan for January ${pl.year}</h2>
+    <div class="sub">${perf}: ${rule}. Trades only in <b>${potNames}</b>${others ? '; ' + others + ' are counted but not traded' : ''}.</div>
+    <div class="g4" style="margin-top:12px">
+      <div class="kpi"><div class="small">Planned withdrawal ${pl.year}</div><div class="v">${chf(pl.withdrawal_next)}</div><div class="small">spending minus pensions, taken from cash</div></div>
+      <div class="kpi"><div class="small">Cash + bonds target (${pl.safe_years} years)</div><div class="v">${chf(pl.safe_target)}</div><div class="small">now ${chf(pl.safe_now)} · cash ${p.settings.Cash_Years} + bonds ${p.settings.Bond_Years} years of withdrawals</div></div>
+      <div class="kpi"><div class="small">To sell in total</div><div class="v">${chf(pl.sell_total)}</div><div class="small">${pl.trades.filter(t => t.action === 'Sell').length} sale(s)</div></div>
+      <div class="kpi"><div class="small">Estimated realized gain</div><div class="v">${pl.gain_estimate == null ? '–' : chf(pl.gain_estimate)}</div><div class="small">from cost basis · limit ${chf(p.checks.length ? p.checks[p.checks.length - 1].gains_limit : p.settings.Gains_Limit_pct / 100 * p.settings.Net_Taxable_Income)} a year</div></div></div>
+    <h3 style="margin:18px 0 6px;font-size:15px">1. Targets by bucket</h3>
+    <div class="scroll"><table><thead><tr><th>Bucket</th><th>Target (all pots)</th><th>Now (all pots)</th><th>In pots not traded</th><th>Target in ${potNames}</th><th>Now in ${potNames}</th><th>After the trades</th><th class="l">After the trades vs target</th></tr></thead><tbody>
+    ${bk.map(x => `<tr><td><span class="sw" style="background:${col[x.bucket]}"></span> <b>${x.bucket}</b></td><td><b>${n0(x.target)}</b></td><td>${n0(x.all_now)}</td><td>${x.others ? n0(x.others) : '–'}</td><td>${n0(x.managed_target)}</td><td>${n0(x.managed_now)}</td><td><b>${n0(x.managed_after)}</b></td><td class="l">${st(x.gap_after, x.bucket)}${Math.abs(x.gap_after) >= 500 && why[x.bucket] ? ` <span class="small">${why[x.bucket]}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <div class="small" style="margin-top:4px">Cash = the next ${p.settings.Cash_Years} years of planned withdrawals; bonds = the ${p.settings.Bond_Years} years after; gold = ${p.settings.Gold_pct}% of the capital (±${p.settings.Gold_Band_pct}% band); growth = the rest. Bonds and shares held in the other pots count towards the targets.</div>
+    <h3 style="margin:18px 0 6px;font-size:15px">2. Trades, in this order</h3>
+    ${tradeRows ? `<div class="scroll"><table><thead><tr><th>#</th><th class="l"></th><th class="l">Holding</th><th class="l">Bucket</th><th>Amount CHF</th><th>Est. gain</th><th class="l">Why</th></tr></thead><tbody>${tradeRows}</tbody></table></div>` : '<div>No trades needed: every bucket is at its target or inside its band.</div>'}
+    <div style="margin-top:10px">${r.floor_ok ? '<span class="tag t-ok">safety floor kept</span>' : '<span class="tag t-bad">below safety floor</span>'} <span class="small">cash + bonds stay above ${chf(r.safety_floor)} (${p.settings.Safety_Floor_Years} years)</span>${r.cash_still_short > 1 ? ` <span class="tag t-bad">cash still ${chf(r.cash_still_short)} short</span>` : ''}</div>
+    <div class="small" style="margin-top:6px">Amounts rounded to CHF 100. Sales are spread over the holdings of a bucket by their value. Sell only positions held over ${p.settings.Min_Holding_Months} months; then one transfer from Saxo to ZKB.</div></div>`;
+}
 function buckets(p) {
-  const b = p.buckets, t = p.bucket_targets, max = Math.max(...['Cash', 'Bonds', 'Growth'].map(k => Math.max(b[k], t[k]))) || 1, col = {Cash: '#90C2FF', Bonds: '#F5B94F', Growth: '#35D399'};
-  return `<div class="card"><h2>Buckets end of ${p.latest_year}</h2><div class="sub">Targets: cash ${p.settings.Cash_Years} years, bonds ${p.settings.Bond_Years} years of next year's planned withdrawal; growth = the rest</div>
-    ${['Cash', 'Bonds', 'Growth'].map(k => `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between"><b>${k}</b><span class="mono">${chf(b[k])} <span class="small">target ${chf(t[k])}</span></span></div>
-      <div class="bar" style="margin-top:4px"><div style="position:absolute;inset:0 auto 0 0;width:${(b[k] / max * 100).toFixed(1)}%;background:${col[k]};border-radius:6px"></div><div style="position:absolute;top:-2px;bottom:-2px;left:${(t[k] / max * 100).toFixed(1)}%;width:2px;background:#fff"></div></div></div>`).join('')}
-    <div class="small" style="margin-top:10px">White mark = target. Shares changed ${p.growth_change == null ? '–' : pct(p.growth_change * 100)} last year (incl. sales).</div></div>`;
+  const b = p.buckets, t = p.bucket_targets, ks = ['Cash', 'Bonds', 'Gold', 'Growth'].filter(k => k !== 'Gold' || b.Gold || t.Gold);
+  const pl = (p.refill || {}).plan || {}, after = {}, band = p.refill.gold_band, wn = pl.withdrawal_next || 0;
+  (pl.rows || []).forEach(r => { after[r.bucket] = r.all_after; });
+  const tot = ks.reduce((a, k) => a + (b[k] || 0), 0);
+  const state = k => {                       // green: at/over target; amber: short, fixed this year or by up to 1 year of withdrawals; red: very low
+    const now = b[k] || 0, tg = t[k] || 0, af = after[k] ?? now;
+    if (k === 'Gold' && tg && now >= band[0]) return 'ok';
+    if (!tg || now >= tg * 0.98) return 'ok';
+    if (af >= tg * 0.98 || tg - now <= wn) return 'warn';
+    return 'bad';
+  };
+  const C = {ok: '#35D399', warn: '#F5B94F', bad: '#FF6B6B'}, W = {ok: 'at or over target', warn: 'slightly under: refilled this year', bad: 'very low: will take a while to refill'};
+  const H = 220, top = 160, Y = v => H * (1 - Math.min(v, top) / top);
+  let grid = ''; for (const g of [0, 50, 100, 150]) grid += `<div style="position:absolute;left:0;right:0;top:${Y(g)}px;border-top:1px ${g === 100 ? 'solid #F2F5FF' : 'dashed #24304F'};${g === 100 ? 'z-index:2' : ''}"></div><span class="small mono" style="position:absolute;right:calc(100% + 6px);top:${Y(g)}px;transform:translateY(-50%)">${g}%</span>`;
+  const cols = ks.map(k => { const tg = t[k] || 0, now = b[k] || 0, af = after[k] ?? now, pn = tg ? now / tg * 100 : 100, pa = tg ? af / tg * 100 : 100, stt = state(k);
+    const band_ = k === 'Gold' && tg ? `<div title="gold band: no rebalancing inside" style="position:absolute;left:8%;right:8%;top:${Y(band[1] / tg * 100)}px;height:${Y(band[0] / tg * 100) - Y(band[1] / tg * 100)}px;background:rgba(255,211,107,.10);border:1px dashed rgba(255,211,107,.35)"></div>` : '';
+    return `<div style="position:relative;height:${H}px">${band_}
+      <div title="now: ${chf(now)}" style="position:absolute;left:14%;width:34%;bottom:0;height:${H - Y(pn)}px;background:${C[stt]};border-radius:6px 6px 0 0"></div>
+      <span class="mono" style="position:absolute;left:14%;width:34%;text-align:center;top:${Math.max(Y(pn) - 20, -18)}px;font-weight:700;color:${C[stt]}">${pn.toFixed(0)}%${pn > top ? '▲' : ''}</span>
+      <div title="after the trades: ${chf(af)}" style="position:absolute;left:52%;width:34%;bottom:0;height:${H - Y(pa)}px;background:repeating-linear-gradient(135deg,rgba(91,141,239,.28) 0 6px,rgba(91,141,239,.14) 6px 12px);border:1px dashed rgba(143,179,255,.55);border-bottom:0;border-radius:6px 6px 0 0"></div>
+      <span class="mono" style="position:absolute;left:52%;width:34%;text-align:center;top:${Math.max(Y(pa) - 20, -18)}px;font-weight:600;color:rgba(143,179,255,.7)">${pa.toFixed(0)}%${pa > top ? '▲' : ''}</span></div>`; }).join('');
+  const labels = ks.map(k => { const stt = state(k), d = (b[k] || 0) - (t[k] || 0);
+    return `<div style="text-align:center;padding-top:6px"><b>${k === 'Growth' ? 'Growth (shares)' : k}</b><div class="small mono">${chf(b[k])}</div><div class="small">target ${chf(t[k])}</div><div class="small" style="color:rgba(143,179,255,.7)">after trades ${chf(after[k] ?? b[k])}</div><div class="small" style="color:${C[stt]};font-weight:600">${Math.abs(d) < 500 ? 'at target' : d > 0 ? chf(d) + ' over' : chf(-d) + ' under'}</div><div class="small">${tot ? ((b[k] || 0) / tot * 100).toFixed(1) + '% of capital' : ''}</div></div>`; }).join('');
+  return `<div class="card"><h2>Buckets end of ${p.latest_year}</h2><div class="sub">All pots together, as % of each bucket's target (white line = 100%): solid bar = now, faint blue bar = planned state after this year's trades. Targets: cash = the next ${p.settings.Cash_Years} years of planned withdrawals, bonds = the ${p.settings.Bond_Years} years after${t.Gold ? `, gold ${p.settings.Gold_pct}% of the capital` : ''}; growth = the rest</div>
+    <div style="margin:22px 0 0 44px;position:relative"><div style="position:relative;display:grid;grid-template-columns:repeat(${ks.length},1fr);border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63">${grid}${cols}</div>
+      <div style="display:grid;grid-template-columns:repeat(${ks.length},1fr)">${labels}</div></div>
+    <div class="legend" style="margin-top:10px">${['ok', 'warn', 'bad'].map(k => `<span><span class="sw" style="background:${C[k]};height:10px;width:10px;border-radius:2px"></span>${W[k]}</span>`).join('')}<span><span class="sw" style="background:rgba(91,141,239,.3);border:1px dashed rgba(143,179,255,.6);height:10px;width:10px;border-radius:2px"></span>after this year's trades (planned, not yet done)</span></div>
+    <div class="small" style="margin-top:6px">Amber = short by at most one year's withdrawal (${chf(wn)}) or brought back by this year's trades; red = more than that and not fixed this year.${t.Gold ? ` Gold inside its band (±${p.settings.Gold_Band_pct}%) counts as on target.` : ''} Last year: shares ${p.growth_change == null ? '–' : pct(p.growth_change * 100)}${t.Gold || b.Gold ? `, gold ${p.gold_change == null ? '–' : pct(p.gold_change * 100)}` : ''} (incl. sales).</div></div>`;
 }
 function refill(p) {
   const r = p.refill;
-  return `<div class="card"><h2>Suggested refill (January ${p.latest_year + 1})</h2><div class="sub">${r.good_year ? 'Shares had a good year' : 'Shares fell last year'} · cash short by ${chf(r.need_cash)} · bond reserve short by ${chf(r.bond_gap)}</div>
-    ${r.steps.length ? '<table style="margin-top:8px"><thead><tr><th class="l">Sell</th><th>Amount</th><th class="l">To</th><th class="l">Why</th></tr></thead><tbody>' + r.steps.map(s => `<tr><td class="l">${s.sell}</td><td>${n0(s.amount)}</td><td class="l">${s.to}</td><td class="l" style="white-space:normal">${esc(s.why)}</td></tr>`).join('') + '</tbody></table>' : '<div style="margin-top:10px">Nothing to sell: cash and bonds are at target.</div>'}
+  return `<div class="card"><h2>Suggested refill (January ${p.latest_year + 1})</h2><div class="sub">${r.good_year ? 'Shares had a good year' : 'Shares fell last year'} · cash short by ${chf(r.need_cash)} · bond reserve short by ${chf(r.bond_gap)}${r.gold_spare ? ' · gold ' + chf(r.gold_spare) + ' above target' : ''}</div>
+    ${r.steps.length ? '<table style="margin-top:8px"><thead><tr><th class="l">Sell</th><th>Amount</th><th class="l">To</th><th class="l">Why</th></tr></thead><tbody>' + r.steps.map(s => `<tr><td class="l">${s.sell}</td><td>${n0(s.amount)}</td><td class="l">${s.to}</td><td class="l" style="white-space:normal">${esc(s.why)}</td></tr>`).join('') + '</tbody></table>' : '<div style="margin-top:10px">Nothing to sell: cash, bonds and gold are at target.</div>'}
     <div style="margin-top:10px">${r.floor_ok ? '<span class="tag t-ok">safety floor kept</span>' : '<span class="tag t-bad">below safety floor</span>'} <span class="small">cash + bonds should stay above ${chf(r.safety_floor)} (${p.settings.Safety_Floor_Years} years)</span></div>
-    <div class="small" style="margin-top:6px">Sell only positions held over ${p.settings.Min_Holding_Months} months; then one withdrawal from Saxo to ZKB.</div></div>`;
+    <div class="small" style="margin-top:6px">Sells only from: <b>${(r.from_pots || []).map(esc).join(', ') || '–'}</b>${(r.not_sold || []).length ? ' · not sold: ' + r.not_sold.map(x => esc(x.name) + ' (' + esc(x.why) + ')').join(', ') : ''}.${r.cash_still_short > 1 ? ` <span style="color:var(--bad)">Cash stays ${chf(r.cash_still_short)} short: not enough to sell in the managed pots.</span>` : ''}</div>
+    <div class="small" style="margin-top:4px">Sell only positions held over ${p.settings.Min_Holding_Months} months; then one withdrawal from Saxo to ZKB.</div></div>`;
 }
 function checks(p) {
   const ok = v => v == null ? '<span class="tag t-none">n/a</span>' : v ? '<span class="tag t-ok">ok</span>' : '<span class="tag t-bad">check</span>';
@@ -256,9 +333,9 @@ function checks(p) {
     <div class="small" style="margin-top:6px">Turnover counts each sale twice (sale + reinvestment). Gains limit = ${p.settings.Gains_Limit_pct}% of net taxable income.</div></div>`;
 }
 function flows(p) {
-  return `<div class="card"><h2>Income and spending</h2><table style="margin-top:8px"><thead><tr><th>Year</th><th>Income</th><th>Spending</th><th>Withdrawn</th><th>Planned</th><th class="l">Spending from</th></tr></thead><tbody>
-    ${p.flows.map(f => `<tr><td>${f.year}</td><td>${n0(f.income)}</td><td>${n0(f.spending)}</td><td style="color:${f.withdrawn > f.planned_withdrawal ? 'var(--bad)' : 'var(--ok)'}">${n0(f.withdrawn)}</td><td>${n0(f.planned_withdrawal)}</td><td class="l small">${esc(f.spending_source || '')}</td></tr>`).join('')}</tbody></table>
-    <div class="small" style="margin-top:6px">Planned withdrawal = gap ${chf(p.gap_today)} a year, rising with inflation.</div></div>`;
+  return `<div class="card"><h2>Income and spending</h2><table style="margin-top:8px"><thead><tr><th>Year</th><th>Income</th><th>Planned income</th><th>Spending</th><th>Withdrawn</th><th>Planned</th><th class="l">Spending from</th></tr></thead><tbody>
+    ${p.flows.map(f => `<tr><td>${f.year}</td><td>${n0(f.income)}</td><td class="small">${n0(f.income_planned)}</td><td>${n0(f.spending)}</td><td style="color:${f.withdrawn > f.planned_withdrawal ? 'var(--bad)' : 'var(--ok)'}">${n0(f.withdrawn)}</td><td>${n0(f.planned_withdrawal)}</td><td class="l small">${esc(f.spending_source || '')}</td></tr>`).join('')}</tbody></table>
+    <div class="small" style="margin-top:6px">Planned withdrawal = planned spending minus the planned pensions of that year (see Pensions).</div></div>`;
 }
 function withBalance(months) {          // cumulative actual - budget over the closed months
   let c = 0; return months.map(m => { if (!m.closed) return Object.assign({}, m, {balance: null}); c += m.actual - m.budget; return Object.assign({}, m, {balance: c}); });

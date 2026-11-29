@@ -47,12 +47,27 @@ Or double-click `start_dashboard.bat`.
 
 **Pension** - `data\<dev|prod>\pension\pension_plan.xlsx`
 
+The dashboard reads **only** this file (dev or prod) - never the template. The template is a blank
+starting copy: `make_example_data.py` copies it to prod only when prod has no file yet, and never
+overwrites prod. When the template gains new sheets or columns, bring your existing prod workbook up
+to date with
+
+    python scripts\upgrade_workbook.py          (prod; --env dev for dev)
+
+It saves a backup first, adds what is missing (sheets, columns, settings) and keeps all your entries.
+
 | Sheet | Fill in |
 |---|---|
-| Settings | The plan: start year, horizon, income, planned spending (today's CHF), returns, bucket sizes, tax limits |
-| Capital | One line per holding at **each 31 December** (value and cost), bucket = Cash / Bonds / Growth |
-| Flows | Per year: income received; spending (leave blank to use the expense tracker); withdrawn from capital |
-| Sales | Every sale: date, purchase date, proceeds, cost - for the 6-month, gains and turnover checks |
+| Settings | The plan: start year, horizon, planned spending (today's CHF), returns, planning rates for EUR/GBP pensions (blank = 12-month average), bucket sizes, gold, tax limits |
+| Pensions | **Names** your pensions: one line each with currency (CHF/EUR/GBP), yearly amount in today's money, start date (blank = from the start), optional end date, and whether it rises with inflation. Template: UK Pension 1 (from the start), UK Pension 2 and Greek Pension (from 1.1.2030) |
+| Pots | **Names** your capital pots, with a Role: *Managed* (used for withdrawals and the refill) or *Hold* (counted, never sold), and an optional Locked_Until date. Template: UK Pension Pot 1 and 2 (Hold), Swiss Portfolio (Managed), Swiss Locked Account (Managed, locked until 1.6.2031) |
+| Capital | One line per holding at **each 31 December**: Pot (pick from the list), bucket = Cash / Bonds / Gold / Growth, and Value_CHF, or Currency + Value for GBP/EUR holdings (converted at the 31 Dec rate) |
+| Flows | Per year: income received (all pensions, in CHF); spending (leave blank to use the expense tracker); withdrawn from capital |
+| Sales | Every sale: date, pot, purchase date, proceeds, cost - for the 6-month, gains and turnover checks |
+
+Rename pensions and pots in their sheets; the dashboard shows the names you give them. Use the same pot
+names in the Capital and Sales sheets (the drop-down lists offer them). Older workbooks without the
+Pensions and Pots sheets still work: Annual_Income is then the only income and all holdings form one pot.
 
 **Expenses** - `data\<dev|prod>\expenses\expenses_<year>.xlsx` (one file per year; copy the template for a new year)
 
@@ -78,13 +93,29 @@ used as it is.
 
 ## How the verdicts are worked out
 
-- **Pension**: the planned withdrawal each year is (planned spending - income), rising with inflation.
+- **Pension**: the planned withdrawal each year = planned spending (rising with inflation) minus the
+  pensions paid that year (each from its start date; inflation-linked ones rise too). So withdrawals
+  drop when UK Pension 2 and the Greek pension start.
   *Required capital* at a year end = what pays those withdrawals until the end of the horizon at the
   expected return. Capital above it = **on track (surplus)**; below = **not on track (deficit)**.
   *Sustainable next year* = the withdrawal (rising with inflation) the current capital supports to the end.
+- **Pots and buckets**: the bucket targets use all pots (the UK pots' bonds count in the bond buffer,
+  their shares in growth). Cash target = the next Cash_Years of planned withdrawals, bonds = the
+  Bond_Years after. The refill only sells from *Managed* pots that are not locked in January; a locked
+  pot joins in the first January after its Locked_Until date.
+- **Action plan** (Pension page): for January of the next year, the targets per bucket (all pots and
+  the part the managed pots must hold), the trades per holding in order (sell / buy, amount, why,
+  estimated realized gain from the cost basis) and each managed holding before and after. Sales and
+  buys are spread over the holdings of a bucket by their value; amounts are rounded to CHF 100.
+  The template sets Cash_Years 2 + Bond_Years 5 = cash and bonds worth 7 years of withdrawals.
 - **Refill rule**: cash first. After a good year for shares, sell shares; after a bad year, sell bonds and
   leave shares to recover. Refill the bond reserve fully only once shares are back above their starting
   value, otherwise half the gap. Cash + bonds should stay above the safety floor.
+- **Gold bucket** (Settings `Gold_pct`, default 5% of the capital; 0 = no gold; Bucket = Gold in the
+  Capital and Sales sheets): gold is sold first for the cash and bond refills when it is above its
+  band (target ± `Gold_Band_pct`, default 20% of the target), e.g. after a bad year for shares. After a
+  good year for shares it is topped up from shares if below the band, or the excess goes into shares.
+  Inside the band nothing is done. Gold is not counted in the safety floor (it can fall too).
 - **Expenses**: a month or category is **on target** within +/- the tolerance (default 5%), otherwise
   **over** or **under**. Months count once they are closed (up to the latest expense entered, or the
   month set in Settings). Year forecast = actual so far + budget for the open months.
