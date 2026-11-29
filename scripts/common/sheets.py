@@ -51,7 +51,9 @@ def num(x, default=0.0):
 
 
 def blank(x):
-    return x is None or (isinstance(x, float) and math.isnan(x)) or (isinstance(x, str) and not x.strip())
+    if x is None or x is pd.NaT or (isinstance(x, float) and math.isnan(x)):
+        return True
+    return isinstance(x, str) and not x.strip()
 
 
 def to_date(x):
