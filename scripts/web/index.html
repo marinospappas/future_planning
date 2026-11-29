@@ -154,6 +154,42 @@ function errors(d) {
 function envBanner() {
   return S.env === 'dev' ? '<div class="banner">Dev: example numbers from data\\dev, not your real data.</div>' : '';
 }
+function fxCard(r) {                  // exchange rates from the markets project
+  if (!r) return '';
+  if (!r.found) return `<div class="card"><h2>Exchange rates</h2><div class="sub">Rates file not found: <span class="mono">${esc(r.file || '')}</span>${r.error ? ' (' + esc(r.error) + ')' : ''}. Set "fx_file" in config\\settings.json.</div></div>`;
+  const chg = (now, then) => { if (then == null) return '<span class="small">–</span>'; const pc = (now / then - 1) * 100;
+    return `<span class="small mono" style="color:${Math.abs(pc) < 0.005 ? 'var(--mut)' : pc > 0 ? 'var(--ok)' : 'var(--bad)'}">${pc > 0 ? '+' : pc < 0 ? '−' : ''}${Math.abs(pc).toFixed(2)}%</span>`; };
+  const spark = p => { const v = p.hist.map(h => h[1]); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v), H = 70, Y = x => H - 4 - (x - lo) / ((hi - lo) || 1) * (H - 8);
+    const d = v.map((x, i) => (i ? 'L' : 'M') + (i / (v.length - 1) * 1000).toFixed(1) + ',' + Y(x).toFixed(1)).join(' ');
+    return `<div style="position:relative;margin:10px 0 2px 46px"><span class="small mono" style="position:absolute;right:calc(100% + 6px);top:0">${hi.toFixed(4)}</span><span class="small mono" style="position:absolute;right:calc(100% + 6px);bottom:0">${lo.toFixed(4)}</span><svg viewBox="0 0 1000 ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63"><path d="${d}" fill="none" stroke="#90C2FF" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="small" style="display:flex;justify-content:space-between"><span>${esc(p.hist[0][0])}</span><span>${esc(p.hist[p.hist.length - 1][0])}</span></div></div>`; };
+  return `<div class="card"><h2>Exchange rates</h2><div class="sub">Daily closes from the markets project · last 6 months</div><div class="g2" style="margin-top:12px">${r.pairs.map(p => `
+    <div class="kpi"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${esc(p.label)}</b><span class="small">${esc(p.date)}</span></div>
+      <div class="v mono">${p.last.toFixed(4)}</div><div class="small">${esc(p.unit)}</div>
+      <div class="small" style="display:flex;gap:16px;margin-top:6px"><span>1 week ${chg(p.last, p.w1)}</span><span>1 month ${chg(p.last, p.m1)}</span><span>1 year ${chg(p.last, p.y1)}</span></div>
+      ${spark(p)}</div>`).join('')}</div></div>`;
+}
+function actionsCard(a) {             // things to act on
+  if (!a) return '';
+  const col = {bad: 'var(--bad)', warn: 'var(--warn)', info: '#7DB7FF'}, tag = {bad: 't-bad', warn: 't-warn', info: 't-under'}, word = {bad: 'act', warn: 'watch', info: 'planned'};
+  const body = a.length ? a.map(x => `<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line2)"><span class="tag ${tag[x.level]}" style="min-width:62px;text-align:center">${word[x.level]}</span><span>${esc(x.text)}</span><span class="link small" style="margin-left:auto" data-go="${x.area}">${x.area === 'pension' ? 'Pension' : 'Expenses'} →</span></div>`).join('')
+    : '<div class="sub" style="margin-top:8px"><span class="tag t-ok">all clear</span> Nothing needs doing right now.</div>';
+  return `<div class="card"><h2>Things to act on</h2><div class="sub">From the pension checks and refill rule, and the expense categories furthest over budget</div><div style="margin-top:6px">${body}</div></div>`;
+}
+function monthCard(c) {               // the month we are in, not closed yet
+  if (!c) return `<div class="card"><h2>This month</h2><div class="sub">No expense file for ${new Date().getFullYear()} yet.</div></div>`;
+  const pct = c.budget ? c.spent / c.budget : 0, tp = c.part, over = c.pace > c.budget;
+  const bar = `<div class="bar" style="height:16px;margin:10px 0 4px"><div style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100, pct * 100).toFixed(1)}%;background:${pct > 1 ? 'var(--bad)' : pct > tp + 0.05 ? 'var(--warn)' : 'var(--ok)'}"></div><div title="today" style="position:absolute;top:-3px;bottom:-3px;left:${(tp * 100).toFixed(1)}%;width:2px;background:#F2F5FF"></div></div>`;
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>This month: ${esc(c.name)}</h2><span class="tag ${c.location === 'GR' ? 't-under' : 't-none'}">${c.location === 'GR' ? 'Greece' : 'Switzerland'}</span></div>
+    <div class="sub">Day ${c.day} of ${c.days}${c.counted_as_closed ? ' · already counted in the year-to-date verdict' : ' · not in the verdict yet'}</div>
+    <div class="g2" style="margin:12px 0 0"><div class="kpi"><div class="small">Spent so far</div><div class="v">${chf(c.spent)}</div><div class="small">of ${chf(c.budget)} budget (${(pct * 100).toFixed(0)}%)</div></div>
+      <div class="kpi"><div class="small">At this pace the month ends at</div><div class="v" style="color:${over ? 'var(--warn)' : 'var(--ok)'}">${chf(c.pace)}</div><div class="small">${chf(Math.abs(c.pace - c.budget))} ${over ? 'over' : 'under'} budget</div></div></div>
+    ${bar}<div class="small">Bar: spent against budget · white line: how far through the month we are. Big one-off bills (insurance, rent) make the pace look high early in the month.</div>
+    ${c.top.length ? `<table style="margin-top:10px"><thead><tr><th>Category</th><th>Spent</th><th>Budget</th></tr></thead><tbody>${c.top.map(x => `<tr><td>${esc(x.category)}</td><td style="color:${x.actual > x.budget ? 'var(--bad)' : 'inherit'}">${n0(x.actual)}</td><td>${n0(x.budget)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+}
+function freshCard(f) {               // when each input was last updated
+  if (!f) return '';
+  return `<div class="card"><h2>Data up to date?</h2><div class="sub">When each input was last updated</div><table style="margin-top:8px"><tbody>${f.map(x => `<tr><td>${x.ok ? '<span class="tag t-ok">ok</span>' : '<span class="tag t-warn">update</span>'} ${esc(x.what)}</td><td class="l mono">${esc(x.date ?? '–')}</td><td class="l" style="white-space:normal;color:${x.ok ? 'var(--mut)' : 'var(--warn)'}">${esc(x.text)}</td></tr>`).join('')}</tbody></table></div>`;
+}
 function pOverview(d) {
   const o = d.overview || {}, p = d.pension, e = d.expenses;
   const cls = o.ok == null ? 'none' : o.ok ? 'ok' : 'bad';
@@ -172,7 +208,7 @@ function pOverview(d) {
       <div class="kpi"><div class="small">Year forecast vs budget</div><div class="v">${chf(Math.abs(t.forecast_vs_budget))} ${t.forecast_vs_budget > 0 ? 'over' : 'under'}</div><div class="small">forecast ${chf(t.forecast_year)}</div></div></div>
       ${barChart(withBalance(e.months).map(m => ({x: m.name, budget: m.budget, actual: m.closed ? m.actual : null, status: m.status, balance: m.balance})), {h: 160, balance: true})}</div>`;
   }
-  return h + '</div>';
+  return h + '</div>' + actionsCard(d.actions) + `<div class="g2">${monthCard(d.current_month)}${freshCard(d.freshness)}</div>` + fxCard(d.fx_rates);
 }
 function pPension(d) {
   const p = d.pension; if (!p) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';

@@ -17,6 +17,7 @@ Leave the window open while you use it; stop it with Ctrl+C.
 Needs:  pip install pandas openpyxl
 """
 import argparse
+import datetime as dt
 import json
 import sys
 import threading
@@ -67,7 +68,99 @@ def build(env, year=None):
         out["errors"]["pension"] = f"{pension_file(env).name}: {e}"
         traceback.print_exc()
     out["overview"] = overview(out)
+    try:
+        from common import fx
+        out["fx_rates"] = fx.summary()
+    except Exception as e:
+        out["fx_rates"] = {"found": False, "error": str(e)}
+    this_year = loaded.get(dt.date.today().year)
+    out["current_month"] = this_year.get("current") if this_year else None
+    out["actions"] = actions(out)
+    out["freshness"] = freshness(out, this_year or (loaded[max(loaded)] if loaded else None))
     return clean(out)
+
+
+def _chf(v):
+    return f"CHF {abs(v):,.0f}".replace(",", "'")
+
+
+def actions(d):
+    """Things to act on: pension refill and checks, expense categories furthest over budget.
+    level: 'bad' (needs action), 'warn' (watch), 'info' (planned step)."""
+    out, p, e = [], d.get("pension"), d.get("expenses")
+    if p:
+        st, rf = p.get("status") or {}, p.get("refill") or {}
+        if st and not st.get("on_track"):
+            out.append({"level": "bad", "area": "pension",
+                        "text": f"Capital below what the plan needs at end of {st['year']}: take "
+                                f"{_chf(st['adjust_next'])} less next year to get back on plan"})
+        for x in rf.get("steps", []):
+            out.append({"level": "info", "area": "pension",
+                        "text": f"Refill: sell {_chf(x['amount'])} of {x['sell'].lower()} into {x['to'].lower()} ({x['why']})"})
+        if rf and not rf.get("floor_ok", True):
+            out.append({"level": "bad", "area": "pension",
+                        "text": f"Cash and bonds below the safety floor of {_chf(rf['safety_floor'])} even after the refill"})
+        ck = (p.get("checks") or [])[-1:] 
+        for c in ck:
+            y = c["year"]
+            if c.get("short_holdings"):
+                out.append({"level": "bad", "area": "pension",
+                            "text": f"{y}: {c['short_holdings']} sale(s) held less than {p['settings']['Min_Holding_Months']:.0f} months"})
+            if c.get("gains_limit"):
+                share = c["gains"] / c["gains_limit"]
+                if share > 1:
+                    out.append({"level": "bad", "area": "pension",
+                                "text": f"{y}: gains {_chf(c['gains'])} are over the limit of {_chf(c['gains_limit'])}"})
+                elif share >= 0.75:
+                    out.append({"level": "warn", "area": "pension",
+                                "text": f"{y}: gains at {share:.0%} of the limit ({_chf(c['gains'])} of {_chf(c['gains_limit'])})"})
+            if c.get("turnover_ok") is False:
+                out.append({"level": "bad", "area": "pension",
+                            "text": f"{y}: turnover {_chf(c['turnover'])} is over {_chf(c['turnover_limit'])}"})
+    if e:
+        t = e["total"]
+        over = sorted((c for c in e["categories"] if c["status_ytd"] == "over" and c["diff_ytd"] > 0),
+                      key=lambda c: c["diff_ytd"], reverse=True)[:3]
+        for c in over:
+            out.append({"level": "warn", "area": "expenses",
+                        "text": f"{c['category']}: {_chf(c['diff_ytd'])} over budget so far in {e['year']} "
+                                f"({c['actual_ytd'] / c['budget_ytd'] - 1:+.0%})" if c["budget_ytd"] else
+                                f"{c['category']}: {_chf(c['diff_ytd'])} spent with no budget"})
+        if e["closed_name"] and t["forecast_vs_budget"] > 0 and t["status_ytd"] == "over":
+            out.append({"level": "warn", "area": "expenses",
+                        "text": f"At this rate {e['year']} ends {_chf(t['forecast_vs_budget'])} over budget"})
+    return out
+
+
+def freshness(d, e_latest):
+    """When each input was last updated, and whether it looks out of date."""
+    today = dt.date.today()
+    out = []
+    if e_latest:
+        last = e_latest.get("last_entry")
+        if last is None:
+            out.append({"what": "Expenses", "date": None, "ok": False, "text": f"No expenses entered in {e_latest['file']}"})
+        else:
+            age = (today - last).days
+            ok = age <= 21 or e_latest["year"] < today.year
+            out.append({"what": "Expenses", "date": last, "ok": ok,
+                        "text": f"last entry {age} days ago" if age >= 0 else "last entry is dated in the future",
+                        "file": e_latest["file"]})
+    p = d.get("pension")
+    if p:
+        expected = today.year - 1 if today.month >= 2 else today.year - 2   # year-end values due by end of January
+        ly = p["latest_year"]
+        out.append({"what": "Capital (year end)", "date": f"end of {ly}", "ok": ly >= expected,
+                    "text": "up to date" if ly >= expected else f"end of {expected} values not entered yet"})
+    r = d.get("fx_rates") or {}
+    if r.get("found") and r.get("pairs"):
+        last = r["pairs"][0]["date"]
+        age = (today - last).days
+        out.append({"what": "Exchange rates", "date": last, "ok": age <= 4,
+                    "text": f"{age} days old" + ("" if age <= 4 else " - run step 8 (download_currencies.py) in the markets dashboard")})
+    else:
+        out.append({"what": "Exchange rates", "date": None, "ok": False, "text": "rates file not found"})
+    return out
 
 
 def overview(d):

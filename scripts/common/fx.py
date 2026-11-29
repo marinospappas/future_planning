@@ -101,3 +101,34 @@ class Converter:
                 "first": None if df is None or df.empty else df.index[0].date(),
                 "last": None if df is None or df.empty else df.index[-1].date(),
                 "used": self.used, "fallback": self.fallback}
+
+
+def summary(days=180):
+    """Latest CHF/EUR (euros per franc) and GBP/CHF (francs per pound) for the overview, with recent history."""
+    try:
+        df = rates()
+    except Exception as e:
+        return {"found": False, "error": str(e), "file": str(fx_file())}
+    if df is None or df.empty:
+        return {"found": False, "file": str(fx_file())}
+    out = {"found": True, "file": str(fx_file()), "pairs": []}
+    for key, col, label, unit, inv in (("CHFEUR", "EURCHF", "CHF / EUR", "EUR per CHF", True),
+                                       ("GBPCHF", "GBPCHF", "GBP / CHF", "CHF per GBP", False)):
+        if col not in df.columns:
+            continue
+        sr = df[col].dropna()
+        if sr.empty:
+            continue
+        if inv:
+            sr = 1 / sr
+        last_d = sr.index[-1]
+
+        def ago(n):
+            past = sr[sr.index <= last_d - pd.Timedelta(days=n)]
+            return float(past.iloc[-1]) if len(past) else None
+
+        hist = sr[sr.index > last_d - pd.Timedelta(days=days)]
+        out["pairs"].append({"key": key, "label": label, "unit": unit, "last": float(sr.iloc[-1]),
+                             "date": last_d.date(), "w1": ago(7), "m1": ago(30), "y1": ago(365),
+                             "hist": [[d.date(), float(v)] for d, v in hist.items()]})
+    return out

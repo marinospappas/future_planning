@@ -74,7 +74,9 @@ def clean(obj):
     if isinstance(obj, (list, tuple)):
         return [clean(v) for v in obj]
     if isinstance(obj, float):
-        return None if math.isnan(obj) or math.isinf(obj) else round(obj, 2)
+        if math.isnan(obj) or math.isinf(obj):
+            return None
+        return round(obj, 6) if abs(obj) < 100 else round(obj, 2)   # keep exchange rates exact, amounts to cents
     if hasattr(obj, "item"):
         return clean(obj.item())
     if isinstance(obj, (dt.date, dt.datetime)):

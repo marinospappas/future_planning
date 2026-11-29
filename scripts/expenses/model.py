@@ -15,6 +15,9 @@ Input: data/<env>/expenses/expenses_<year>.xlsx with four sheets
 A month counts as "closed" (and gets an on target / over / under verdict) up to
 Closed_Through_Month, or, if that is blank, up to the month of the latest expense entered.
 """
+import calendar
+import datetime as dt
+
 from common.fx import Converter
 from common.sheets import SheetError, blank, num, read_settings, read_sheet, to_date
 
@@ -32,7 +35,9 @@ def verdict(actual, budget, tol):
 
 def load(path):
     st = read_settings(path)
-    year = int(num(st.get("Year"), 0)) or int(path.stem.split("_")[-1])
+    name_year = path.stem.split("_")[-1]
+    name_year = int(name_year) if name_year.isdigit() else 0
+    year = int(num(st.get("Year"), 0)) or name_year
     tol = num(st.get("Tolerance_pct"), 5) / 100
     eur = num(st.get("EUR_CHF"), 0.95)
     fx = Converter({"EUR": eur, "GBP": num(st.get("GBP_CHF"), 1.10)})
@@ -54,7 +59,7 @@ def load(path):
         order.append(c)
 
     adf = read_sheet(path, "Actuals", ["Date", "Category", "Amount_CHF"])
-    unknown, wrong_year, entries, latest = {}, 0, 0, 0
+    unknown, wrong_year, entries, latest, last_date = {}, 0, 0, 0, None
     for _, r in adf.iterrows():
         d = to_date(r["Date"])
         if d is None or blank(r["Category"]):
@@ -76,6 +81,7 @@ def load(path):
         cats[c]["actual"][d.month - 1] += chf
         entries += 1
         latest = max(latest, d.month)
+        last_date = d if last_date is None or d > last_date else last_date
 
     closed = int(num(st.get("Closed_Through_Month"), 0)) or latest
     closed = max(0, min(12, closed))
@@ -129,8 +135,26 @@ def load(path):
     if unknown:
         warnings.append("Actuals with categories not in the Budget sheet (not counted): "
                         + ", ".join(f"{k} (CHF {v:,.0f})" for k, v in unknown.items()))
+    if name_year and year != name_year:
+        warnings.append(f"The file is named {path.name} but its Settings sheet says Year {year} - "
+                        f"change one so they match")
     if wrong_year:
-        warnings.append(f"{wrong_year} line(s) in Actuals are dated outside {year} and were skipped")
+        warnings.append(f"{wrong_year} of {wrong_year + entries} line(s) in Actuals are dated outside {year} "
+                        f"and were skipped - check the Date column")
+    # the month we are in now (only for the current year's file): spent so far against its budget
+    today = dt.date.today()
+    current = None
+    if year == today.year:
+        i = today.month - 1
+        days = calendar.monthrange(year, today.month)[1]
+        part = today.day / days
+        cats_now = sorted(({"category": r["category"], "actual": r["actual"][i], "budget": r["budget"][i]}
+                           for r in rows if r["actual"][i] or r["budget"][i]),
+                          key=lambda x: (x["actual"], x["budget"]), reverse=True)
+        current = {"month": today.month, "name": MONTHS[i], "location": locations[i], "day": today.day,
+                   "days": days, "part": part, "spent": ma[i], "budget": mb[i],
+                   "pace": ma[i] / part if part else None, "counted_as_closed": i < closed,
+                   "top": cats_now[:5]}
     fxi = fx.info()
     if fxi["used"]["fallback"]:
         warnings.append(f"{fxi['used']['fallback']} EUR/GBP line(s) converted at the fallback rates in Settings "
@@ -138,6 +162,7 @@ def load(path):
     return {
         "year": year, "file": path.name, "tolerance_pct": tol * 100, "eur_chf": eur, "fx": fxi, "closed_through": closed,
         "closed_name": MONTHS[closed - 1] if closed else None, "entries": entries,
+        "last_entry": last_date, "current": current,
         "months": month_rows, "categories": rows, "groups": list(groups.values()), "total": total,
         "by_location": {loc_code: {"budget_month": per_month(loc_code, "budget"),
                                    "actual_month": per_month(loc_code, "actual"),

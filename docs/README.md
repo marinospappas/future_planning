@@ -96,3 +96,16 @@ used as it is.
 - The dashboard listens only on this computer (127.0.0.1); nothing is sent anywhere.
 - The markets dashboard uses port 8050; this one uses 8060, so both can run together.
 - These are planning tools with your own assumptions, not financial or tax advice.
+
+## The overview page
+
+Besides the two verdicts, the overview shows:
+
+- **Things to act on**: the refill steps for the year (planned), private-investor checks that failed or
+  are close (act / watch: short holdings, gains above 75% of the limit, turnover) and the three expense
+  categories furthest over budget this year.
+- **This month**: the month you are in (current year's file only), spent so far against its budget and
+  where it ends at the current pace, with the biggest categories.
+- **Data up to date?**: last expense entry (flagged after 3 weeks), latest year-end capital snapshot
+  (flagged once a year end is missing after January) and the exchange rates (flagged after 4 days).
+- **Exchange rates**: CHF/EUR and GBP/CHF from the markets project, with 1 week / 1 month / 1 year changes.
