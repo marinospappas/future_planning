@@ -1,0 +1,84 @@
+# Pension planning and expense tracking
+
+Two dashboards under one overview, running on your own computer:
+
+1. **Pension & investments** - each year end: is the capital on track to last the planned years?
+   One outcome per year: **on track (surplus)** or **not on track (deficit)**, with the withdrawal
+   that would keep you on plan, the bucket refill to do in January, and the private-investor tax checks.
+2. **Expenses** - each month: actual spending against budget per category, **on target / over / under**,
+   Switzerland vs Greece months, and the year forecast. The year's spending feeds the pension check.
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `scripts\` | All the code. No data. |
+| `scripts\common\` | Shared helpers: paths, spreadsheet reading, prod password |
+| `scripts\pension\` | Pension model |
+| `scripts\expenses\` | Expense model |
+| `scripts\web\` | The dashboard page |
+| `config\` | `prod_auth.json` - the prod password, stored only as a hash |
+| `templates\` | Empty workbooks to start a new year or area |
+| `data\dev\pension\`, `data\dev\expenses\` | EXAMPLE numbers for development and testing |
+| `data\prod\pension\`, `data\prod\expenses\` | YOUR real numbers (password protected in the dashboard) |
+| `docs\` | This file |
+
+## First start
+
+```
+cd "Y:\Shared Documents\Marinos\My Docs\Financial\Pension_Planning_and_Tracking"
+pip install pandas openpyxl
+python scripts\make_example_data.py          (creates templates, dev examples, empty prod files)
+python scripts\set_prod_password.py          (choose the prod password)
+python scripts\finance_dashboard.py          (opens http://localhost:8060)
+```
+
+Or double-click `start_dashboard.bat`.
+
+## Daily use
+
+- Edit the spreadsheets in Excel, **save and close**, then press **Reload** in the dashboard.
+- Switch **Dev (example) / Prod** in the top bar. Prod asks for the password; switching back to Dev
+  locks prod again. A prod session also ends when the dashboard stops.
+- The dashboard only reads the files. It never changes them.
+
+## The spreadsheets
+
+**Pension** - `data\<dev|prod>\pension\pension_plan.xlsx`
+
+| Sheet | Fill in |
+|---|---|
+| Settings | The plan: start year, horizon, income, planned spending (today's CHF), returns, bucket sizes, tax limits |
+| Capital | One line per holding at **each 31 December** (value and cost), bucket = Cash / Bonds / Growth |
+| Flows | Per year: income received; spending (leave blank to use the expense tracker); withdrawn from capital |
+| Sales | Every sale: date, purchase date, proceeds, cost - for the 6-month, gains and turnover checks |
+
+**Expenses** - `data\<dev|prod>\expenses\expenses_<year>.xlsx` (one file per year; copy the template for a new year)
+
+| Sheet | Fill in |
+|---|---|
+| Settings | Year, tolerance for "on target" (%), EUR/CHF rate, optional last closed month |
+| Months | CH or GR for each month |
+| Budget | One line per category with the CHF budget for each month |
+| Actuals | What you spent: date, category (from the drop-down), CHF or EUR |
+
+## How the verdicts are worked out
+
+- **Pension**: the planned withdrawal each year is (planned spending - income), rising with inflation.
+  *Required capital* at a year end = what pays those withdrawals until the end of the horizon at the
+  expected return. Capital above it = **on track (surplus)**; below = **not on track (deficit)**.
+  *Sustainable next year* = the withdrawal (rising with inflation) the current capital supports to the end.
+- **Refill rule**: cash first. After a good year for shares, sell shares; after a bad year, sell bonds and
+  leave shares to recover. Refill the bond reserve fully only once shares are back above their starting
+  value, otherwise half the gap. Cash + bonds should stay above the safety floor.
+- **Expenses**: a month or category is **on target** within +/- the tolerance (default 5%), otherwise
+  **over** or **under**. Months count once they are closed (up to the latest expense entered, or the
+  month set in Settings). Year forecast = actual so far + budget for the open months.
+
+## Notes
+
+- The prod password protects the dashboard view only; it does not encrypt the files. Keep the project
+  folder on a drive and account only you can open (Windows permissions, BitLocker), and keep a backup.
+- The dashboard listens only on this computer (127.0.0.1); nothing is sent anywhere.
+- The markets dashboard uses port 8050; this one uses 8060, so both can run together.
+- These are planning tools with your own assumptions, not financial or tax advice.

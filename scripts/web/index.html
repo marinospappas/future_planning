@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pension &amp; expenses</title>
+<style>
+:root{--bg:#0B1020;--panel:#121A31;--panel2:#0E152A;--line:#24304F;--line2:#1B2440;--tx:#E9EDF6;--mut:#9BA6C1;--mut2:#8892AE;--ok:#35D399;--bad:#FF6B6B;--warn:#F5B94F;--blue:#3B7BF0;--link:#90C2FF}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
+button{font:inherit;color:inherit}
+.mono{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace}
+header{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 24px;background:#0D1428;border-bottom:1px solid var(--line2)}
+header h1{margin:0;font-size:18px;font-weight:700;margin-right:10px}
+nav{display:flex;gap:4px}
+nav button,.seg button{border:0;background:transparent;color:#C0C8DD;padding:8px 14px;border-radius:9px;cursor:pointer;font-weight:600}
+nav button.on{background:#1C2747;color:#fff}
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:3px}
+.seg button.on{background:var(--blue);color:#fff}
+.seg button.prod.on{background:#B4532A}
+.sp{flex:1}
+.btn{border:1px solid #2E3B63;background:#17213F;padding:8px 13px;border-radius:9px;cursor:pointer;font-weight:600}
+.btn:hover{background:var(--blue);border-color:var(--blue)}
+select{background:#17213F;color:var(--tx);border:1px solid #2E3B63;border-radius:9px;padding:7px 10px;font:inherit}
+main{padding:22px 24px 80px;display:flex;flex-direction:column;gap:18px;max-width:1500px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+h2{margin:0 0 4px;font-size:17px}
+.sub{color:var(--mut);font-size:13px}
+.small{color:var(--mut2);font-size:12px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:1100px){.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.g2,.g3,.g4{grid-template-columns:minmax(0,1fr)}}
+.kpi{background:var(--panel2);border:1px solid var(--line2);border-radius:13px;padding:12px 14px}
+.kpi .v{font-size:22px;font-weight:700;margin-top:2px}
+.verdict{display:flex;gap:16px;align-items:center;border-radius:16px;padding:18px 22px;border:1px solid}
+.verdict.ok{background:#0F2B22;border-color:#1F5D47}
+.verdict.bad{background:#2E1418;border-color:#6A2731}
+.verdict.none{background:var(--panel);border-color:var(--line)}
+.verdict .big{font-size:24px;font-weight:800}
+.dot{width:16px;height:16px;border-radius:50%;flex:none}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.t-ok{background:#123A2D;color:var(--ok)}.t-bad{background:#3A1A20;color:var(--bad)}.t-under{background:#14304F;color:#7DB7FF}.t-none{background:#1C2640;color:#AEB7CE}.t-warn{background:#3A2D12;color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--mut2);font-weight:600;text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--panel)}
+td{padding:6px 8px;border-bottom:1px solid var(--line2);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.l,th.l{text-align:left}
+.scroll{overflow:auto;max-height:900px}
+.cell-over{background:rgba(255,107,107,.18)}.cell-under{background:rgba(125,183,255,.13)}.cell-ok{background:rgba(53,211,153,.10)}
+.banner{background:#3A2D12;border:1px solid #6B5420;color:#F8D79A;border-radius:12px;padding:9px 14px;font-size:13px}
+.err{background:#2E1418;border:1px solid #6A2731;color:#FFC4C4;border-radius:12px;padding:10px 14px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:4px;border-radius:2px;display:inline-block}
+.chart{position:relative}
+.tip{position:fixed;z-index:40;pointer-events:none;background:#0A0F1F;border:1px solid #2E3B63;border-radius:9px;padding:7px 9px;font-size:12px;display:none}
+.bar{height:12px;background:var(--panel2);border-radius:6px;position:relative;overflow:hidden}
+#modal{position:fixed;inset:0;background:rgba(5,8,18,.7);display:none;align-items:center;justify-content:center;z-index:50}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;width:360px;display:flex;flex-direction:column;gap:12px}
+#modal input{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px;color:var(--tx);font:inherit}
+.link{color:var(--link);cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pension &amp; expenses</h1>
+  <nav id="nav"><button data-tab="overview" class="on">Overview</button><button data-tab="pension">Pension &amp; investments</button><button data-tab="expenses">Expenses</button></nav>
+  <span class="sp"></span>
+  <span id="yearPick"></span>
+  <div class="seg" role="group" aria-label="Data"><button id="envDev" class="on" data-env="dev">Dev (example)</button><button id="envProd" class="prod" data-env="prod">Prod 🔒</button></div>
+  <button class="btn" id="reload">Reload</button>
+</header>
+<main id="main"><div class="sub">Loading…</div></main>
+<div id="modal"><div class="box">
+  <h2>Prod data</h2><div class="sub" id="loginMsg">Enter the prod password.</div>
+  <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="cancel">Cancel</button><button class="btn" id="login" style="background:var(--blue)">Unlock</button></div>
+</div></div>
+<div class="tip" id="tip"></div>
+<script>
+'use strict';
+const S = {tab: ['pension', 'expenses'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview', env: 'dev', year: null, data: null};
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const chf = (v, d = 0) => v == null ? '–' : (v < 0 ? '−' : '') + 'CHF ' + Math.abs(v).toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+const n0 = v => v == null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+const sgnchf = v => v == null ? '–' : (v > 0 ? '+' : '') + chf(v);
+const pct = v => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+const stTag = s => s == null ? '<span class="tag t-none">open</span>' : s === 'over' ? '<span class="tag t-bad">over</span>' : s === 'under' ? '<span class="tag t-under">under</span>' : '<span class="tag t-ok">on target</span>';
+const cellCls = s => s === 'over' ? 'cell-over' : s === 'under' ? 'cell-under' : s ? 'cell-ok' : '';
+const nice = r => { for (const s of [1,2,2.5,5,10,20,25,50,100,200,250,500,1e3,2e3,2.5e3,5e3,1e4,2e4,2.5e4,5e4,1e5,2e5,2.5e5,5e5,1e6]) if (r / s <= 6) return s; return 2e6; };
+
+// ---------------------------------------------------------------- charts (simple SVG)
+const CH = {}; let cid = 0;
+function lineChart(series, xs, o) {
+  o = Object.assign({h: 300, ytitle: 'CHF'}, o || {}); const H = o.h, id = 'c' + (++cid);
+  const all = [].concat(...series.map(s => s.vals.filter(v => v != null))); if (!all.length) return '<div class="small">No data</div>';
+  let lo = Math.min(0, ...all), hi = Math.max(...all); const st = nice((hi - lo) || 1); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+  const n = xs.length, X = i => n < 2 ? 500 : i / (n - 1) * 1000, Y = v => H * (1 - (v - lo) / (hi - lo));
+  let g = ''; for (let t = lo; t <= hi + st / 2; t += st) g += `<line x1="0" x2="1000" y1="${Y(t)}" y2="${Y(t)}" stroke="#1B2440" vector-effect="non-scaling-stroke"/>`;
+  series.forEach(s => { let d = '', pen = false; s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1) + ' '; pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="6 5"' : ''} vector-effect="non-scaling-stroke"/>`;
+    if (s.dots) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="5" fill="${s.col}"/>`; }); });
+  const yl = []; for (let t = lo; t <= hi + st / 2; t += st) yl.push(`<span class="small mono" style="position:absolute;right:calc(100% + 6px);top:${(Y(t) / H * 100).toFixed(2)}%;transform:translateY(-50%)">${t >= 1e6 ? (t / 1e6).toFixed(1) + 'M' : t >= 1e3 ? (t / 1e3).toFixed(0) + 'k' : t}</span>`);
+  const step = Math.max(1, Math.ceil(n / 12)), xl = xs.map((x, i) => i % step === 0 || i === n - 1 ? `<span class="small" style="position:absolute;left:${X(i) / 10}%;transform:translateX(-50%);top:4px">${x}</span>` : '').join('');
+  CH[id] = {series, xs};
+  return `<div class="chart" style="margin-left:52px"><div data-chart="${id}" style="position:relative;height:${H}px;border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63"><span class="small" style="position:absolute;left:-48px;top:50%;transform:translate(-50%,-50%) rotate(-90deg)">${esc(o.ytitle)}</span>${yl.join('')}<svg viewBox="0 0 1000 ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;overflow:visible">${g}</svg></div><div style="position:relative;height:22px">${xl}</div><div class="small">${esc(o.xtitle || '')}</div></div>`;
+}
+function barChart(rows, o) {           // rows: {x, budget, actual, status, note}
+  o = Object.assign({h: 240}, o || {}); const H = o.h, id = 'c' + (++cid);
+  const hi0 = Math.max(1, ...rows.map(r => Math.max(r.budget || 0, r.actual || 0))), st = nice(hi0), hi = Math.ceil(hi0 / st) * st;
+  const n = rows.length, bw = 1000 / n, Y = v => H * (1 - v / hi);
+  let g = ''; for (let t = 0; t <= hi + st / 2; t += st) g += `<line x1="0" x2="1000" y1="${Y(t)}" y2="${Y(t)}" stroke="#1B2440" vector-effect="non-scaling-stroke"/>`;
+  rows.forEach((r, i) => { const x = i * bw;
+    if (r.band) g += `<rect x="${x}" y="0" width="${bw}" height="${H}" fill="${r.band}"/>`;
+    g += `<rect x="${x + bw * .14}" y="${Y(r.budget || 0)}" width="${bw * .34}" height="${H - Y(r.budget || 0)}" fill="#3A4A75"/>`;
+    if (r.actual != null) g += `<rect x="${x + bw * .52}" y="${Y(r.actual)}" width="${bw * .34}" height="${H - Y(r.actual)}" fill="${r.status === 'over' ? '#FF6B6B' : r.status === 'under' ? '#7DB7FF' : r.status ? '#35D399' : '#8892AE'}"/>`; });
+  const yl = []; for (let t = 0; t <= hi + st / 2; t += st) yl.push(`<span class="small mono" style="position:absolute;right:calc(100% + 6px);top:${(Y(t) / H * 100).toFixed(2)}%;transform:translateY(-50%)">${t >= 1e3 ? (t / 1e3).toFixed(t % 1e3 ? 1 : 0) + 'k' : t}</span>`);
+  const xl = rows.map((r, i) => `<span class="small" style="position:absolute;left:${(i + .5) * bw / 10}%;transform:translateX(-50%);top:4px;text-align:center">${esc(r.x)}${r.note ? '<br>' + esc(r.note) : ''}</span>`).join('');
+  CH[id] = {bars: rows};
+  return `<div class="chart" style="margin-left:52px"><div data-chart="${id}" style="position:relative;height:${H}px;border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63"><span class="small" style="position:absolute;left:-48px;top:50%;transform:translate(-50%,-50%) rotate(-90deg)">CHF</span>${yl.join('')}<svg viewBox="0 0 1000 ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block">${g}</svg></div><div style="position:relative;height:36px">${xl}</div></div>`;
+}
+document.addEventListener('mousemove', e => {
+  const tip = document.getElementById('tip'), el = e.target.closest && e.target.closest('[data-chart]');
+  if (!el) { tip.style.display = 'none'; return; }
+  const c = CH[el.dataset.chart], r = el.getBoundingClientRect(); if (!c) return; let html = '';
+  if (c.bars) { const i = Math.min(c.bars.length - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * c.bars.length))), b = c.bars[i];
+    html = `<b>${esc(b.x)}</b>${b.note ? ' · ' + esc(b.note) : ''}<br>Budget ${chf(b.budget)}<br>Actual ${chf(b.actual)}${b.status ? '<br>' + stTag(b.status) : ''}`; }
+  else { const n = c.xs.length, i = Math.round((e.clientX - r.left) / r.width * (n - 1)); if (i < 0 || i >= n) return;
+    html = `<b>${esc(c.xs[i])}</b>` + c.series.filter(s => s.vals[i] != null).map(s => `<br><span class="sw" style="background:${s.col}"></span> ${esc(s.name)}: ${chf(s.vals[i])}`).join(''); }
+  tip.innerHTML = html; tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 12) + 'px';
+});
+
+// ---------------------------------------------------------------- pages
+function errors(d) {
+  const e = Object.entries(d.errors || {});
+  return e.length ? `<div class="err"><b>Problems reading the spreadsheets</b>${e.map(([k, v]) => `<br>${esc(k)}: ${esc(v)}`).join('')}</div>` : '';
+}
+function envBanner() {
+  return S.env === 'dev' ? '<div class="banner">Dev: example numbers from data\\dev, not your real data.</div>' : '';
+}
+function pOverview(d) {
+  const o = d.overview || {}, p = d.pension, e = d.expenses;
+  const cls = o.ok == null ? 'none' : o.ok ? 'ok' : 'bad';
+  let h = `${envBanner()}${errors(d)}<div class="verdict ${cls}"><span class="dot" style="background:${o.ok == null ? '#8892AE' : o.ok ? 'var(--ok)' : 'var(--bad)'}"></span><div><div class="big">${o.ok == null ? 'No data yet' : o.ok ? 'On track' : 'Needs attention'}</div><div class="sub">${(o.items || []).map(i => `${i.area === 'pension' ? 'Pension' : 'Expenses'}: ${esc(i.text)}`).join(' · ')}</div></div></div><div class="g2">`;
+  if (p && p.status) { const s = p.status;
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Pension &amp; investments</h2><span class="link" data-go="pension">Details →</span></div>
+      <div class="sub">End of ${s.year}</div><div class="g2" style="margin:12px 0">
+      <div class="kpi"><div class="small">${s.on_track ? 'Surplus' : 'Deficit'} vs required capital</div><div class="v" style="color:${s.on_track ? 'var(--ok)' : 'var(--bad)'}">${sgnchf(s.surplus)}</div></div>
+      <div class="kpi"><div class="small">Money lasts (at planned withdrawals)</div><div class="v">${s.lasts_years >= 60 ? '60+' : s.lasts_years.toFixed(1)} years</div><div class="small">plan: ${p.end_year - s.year} years left</div></div></div>
+      ${lineChart([{name: 'Required', vals: p.required_path.map(x => x.value), col: '#F5B94F', dash: 1}, {name: 'Actual', vals: p.required_path.map(x => (p.actual_path.find(a => a.year === x.year) || {}).value ?? null), col: '#35D399', w: 3, dots: 1}], p.required_path.map(x => x.year), {h: 180})}</div>`;
+  }
+  if (e) { const t = e.total;
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Expenses ${e.year}</h2><span class="link" data-go="expenses">Details →</span></div>
+      <div class="sub">${e.closed_name ? 'Through ' + e.closed_name : 'No month closed yet'}</div><div class="g2" style="margin:12px 0">
+      <div class="kpi"><div class="small">Spent year to date vs budget</div><div class="v" style="color:${t.status_ytd === 'over' ? 'var(--bad)' : t.diff_ytd > 0 ? 'var(--warn)' : 'var(--ok)'}">${chf(Math.abs(t.diff_ytd))} ${t.diff_ytd > 0 ? 'over' : 'under'}</div><div class="small">${stTag(t.status_ytd)} within ±${e.tolerance_pct}%</div></div>
+      <div class="kpi"><div class="small">Year forecast vs budget</div><div class="v">${chf(Math.abs(t.forecast_vs_budget))} ${t.forecast_vs_budget > 0 ? 'over' : 'under'}</div><div class="small">forecast ${chf(t.forecast_year)}</div></div></div>
+      ${barChart(e.months.map(m => ({x: m.name, budget: m.budget, actual: m.closed ? m.actual : null, status: m.status})), {h: 160})}</div>`;
+  }
+  return h + '</div>';
+}
+function pPension(d) {
+  const p = d.pension; if (!p) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';
+  const s = p.status || {}, last = p.years[p.years.length - 1] || {}, st = p.settings;
+  const xs = p.plan_path.map(x => x.year), find = (arr, y) => (arr.find(a => a.year === y) || {}).value ?? null;
+  let h = `${envBanner()}${errors(d)}<div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
+    <div class="big">${s.on_track ? 'On track' : 'Not on track'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus))}</div>
+    <div class="sub">End of ${s.year}: capital ${chf(last.capital)} against ${chf(last.required)} required for the remaining ${last.remaining_years} years.
+    Next year the capital supports withdrawals of ${chf(last.sustainable_next)} (plan ${chf(last.planned_next)}): <b>${last.adjust_next >= 0 ? 'you could take up to ' + chf(last.adjust_next) + ' more' : 'take ' + chf(-last.adjust_next) + ' less'}</b> to stay on plan.</div></div></div>
+  <div class="g4"><div class="kpi"><div class="small">Capital end of ${s.year}</div><div class="v">${chf(last.capital)}</div></div>
+    <div class="kpi"><div class="small">Required capital</div><div class="v">${chf(last.required)}</div></div>
+    <div class="kpi"><div class="small">Money lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
+    <div class="kpi"><div class="small">Left in ${p.end_year} (today's CHF)</div><div class="v">${chf(p.end_value_today)}</div><div class="small">if returns follow the plan</div></div></div>
+  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · gap ${chf(p.gap_today)} a year in today's CHF · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
+    <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
+    ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>
+  <div class="card"><h2>Year by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th>Capital</th><th>Required</th><th>Surplus / deficit</th><th class="l">Verdict</th><th>Withdrawn</th><th>Planned withdrawal</th><th>Sustainable next year</th><th>Adjust next year</th></tr></thead><tbody>
+    ${p.years.map(y => `<tr><td>${y.year}</td><td>${n0(y.capital)}</td><td>${n0(y.required)}</td><td style="color:${y.on_track ? 'var(--ok)' : 'var(--bad)'}">${n0(y.surplus)}</td><td class="l">${y.on_track ? '<span class="tag t-ok">on track</span>' : '<span class="tag t-bad">deficit</span>'}</td><td>${y.year === p.start_year ? '–' : n0(y.withdrawn)}</td><td>${y.year === p.start_year ? '–' : n0(y.planned_withdrawal)}</td><td>${n0(y.sustainable_next)}</td><td style="color:${y.adjust_next >= 0 ? 'var(--ok)' : 'var(--bad)'}">${n0(y.adjust_next)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="small">Required = what the capital must be at year end to pay the planned withdrawals (rising with inflation) until ${p.end_year}. Withdrawn comes from the Flows sheet or, if blank, the expense tracker.</div></div>
+  <div class="g2">${buckets(p)}${refill(p)}</div>
+  <div class="g2">${checks(p)}${flows(p)}</div>
+  <div class="card"><h2>Holdings at end of ${p.latest_year}</h2><table><thead><tr><th>Holding</th><th class="l">ISIN</th><th class="l">Account</th><th class="l">Bucket</th><th>Value</th><th>Cost</th><th>Unrealized gain</th></tr></thead><tbody>
+    ${p.holdings.map(x => `<tr><td>${esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
+}
+function buckets(p) {
+  const b = p.buckets, t = p.bucket_targets, max = Math.max(...['Cash', 'Bonds', 'Growth'].map(k => Math.max(b[k], t[k]))) || 1, col = {Cash: '#90C2FF', Bonds: '#F5B94F', Growth: '#35D399'};
+  return `<div class="card"><h2>Buckets end of ${p.latest_year}</h2><div class="sub">Targets: cash ${p.settings.Cash_Years} years, bonds ${p.settings.Bond_Years} years of next year's planned withdrawal; growth = the rest</div>
+    ${['Cash', 'Bonds', 'Growth'].map(k => `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between"><b>${k}</b><span class="mono">${chf(b[k])} <span class="small">target ${chf(t[k])}</span></span></div>
+      <div class="bar" style="margin-top:4px"><div style="position:absolute;inset:0 auto 0 0;width:${(b[k] / max * 100).toFixed(1)}%;background:${col[k]};border-radius:6px"></div><div style="position:absolute;top:-2px;bottom:-2px;left:${(t[k] / max * 100).toFixed(1)}%;width:2px;background:#fff"></div></div></div>`).join('')}
+    <div class="small" style="margin-top:10px">White mark = target. Shares changed ${p.growth_change == null ? '–' : pct(p.growth_change * 100)} last year (incl. sales).</div></div>`;
+}
+function refill(p) {
+  const r = p.refill;
+  return `<div class="card"><h2>Suggested refill (January ${p.latest_year + 1})</h2><div class="sub">${r.good_year ? 'Shares had a good year' : 'Shares fell last year'} · cash short by ${chf(r.need_cash)} · bond reserve short by ${chf(r.bond_gap)}</div>
+    ${r.steps.length ? '<table style="margin-top:8px"><thead><tr><th class="l">Sell</th><th>Amount</th><th class="l">To</th><th class="l">Why</th></tr></thead><tbody>' + r.steps.map(s => `<tr><td class="l">${s.sell}</td><td>${n0(s.amount)}</td><td class="l">${s.to}</td><td class="l" style="white-space:normal">${esc(s.why)}</td></tr>`).join('') + '</tbody></table>' : '<div style="margin-top:10px">Nothing to sell: cash and bonds are at target.</div>'}
+    <div style="margin-top:10px">${r.floor_ok ? '<span class="tag t-ok">safety floor kept</span>' : '<span class="tag t-bad">below safety floor</span>'} <span class="small">cash + bonds should stay above ${chf(r.safety_floor)} (${p.settings.Safety_Floor_Years} years)</span></div>
+    <div class="small" style="margin-top:6px">Sell only positions held over ${p.settings.Min_Holding_Months} months; then one withdrawal from Saxo to ZKB.</div></div>`;
+}
+function checks(p) {
+  const ok = v => v == null ? '<span class="tag t-none">n/a</span>' : v ? '<span class="tag t-ok">ok</span>' : '<span class="tag t-bad">check</span>';
+  return `<div class="card"><h2>Private-investor checks</h2><div class="sub">From the Sales sheet: holding period, realized gains, turnover</div>
+    ${p.checks.length ? '<table style="margin-top:8px"><thead><tr><th>Year</th><th>Sales</th><th>Gains</th><th>Gains limit</th><th class="l"></th><th>Turnover</th><th class="l"></th><th class="l">Holding ≥ ' + p.settings.Min_Holding_Months + ' m</th></tr></thead><tbody>' + p.checks.map(c => `<tr><td>${c.year}</td><td>${c.sales}</td><td>${n0(c.gains)}</td><td>${n0(c.gains_limit)}</td><td class="l">${ok(c.gains_ok)}</td><td>${n0(c.turnover)}</td><td class="l">${ok(c.turnover_ok)}</td><td class="l">${c.holding_ok ? ok(true) : '<span class="tag t-bad">' + c.short_holdings + ' too short</span>'}</td></tr>`).join('') + '</tbody></table>' : '<div style="margin-top:8px">No sales entered yet.</div>'}
+    ${p.sales.filter(s => s.held_ok === false).map(s => `<div class="small" style="color:var(--bad);margin-top:6px">${esc(s.date)} ${esc(s.holding)}: held ${s.held_days} days</div>`).join('')}
+    <div class="small" style="margin-top:6px">Turnover counts each sale twice (sale + reinvestment). Gains limit = ${p.settings.Gains_Limit_pct}% of net taxable income.</div></div>`;
+}
+function flows(p) {
+  return `<div class="card"><h2>Income and spending</h2><table style="margin-top:8px"><thead><tr><th>Year</th><th>Income</th><th>Spending</th><th>Withdrawn</th><th>Planned</th><th class="l">Spending from</th></tr></thead><tbody>
+    ${p.flows.map(f => `<tr><td>${f.year}</td><td>${n0(f.income)}</td><td>${n0(f.spending)}</td><td style="color:${f.withdrawn > f.planned_withdrawal ? 'var(--bad)' : 'var(--ok)'}">${n0(f.withdrawn)}</td><td>${n0(f.planned_withdrawal)}</td><td class="l small">${esc(f.spending_source || '')}</td></tr>`).join('')}</tbody></table>
+    <div class="small" style="margin-top:6px">Planned withdrawal = gap ${chf(p.gap_today)} a year, rising with inflation.</div></div>`;
+}
+function pExpenses(d) {
+  const e = d.expenses; if (!e) return envBanner() + errors(d) + '<div class="card">No expense data.</div>';
+  const t = e.total, c = e.closed_through, L = e.by_location;
+  const cls = t.status_ytd == null ? 'none' : t.status_ytd === 'over' ? 'bad' : 'ok';
+  let h = `${envBanner()}${errors(d)}${e.warnings.map(w => `<div class="err">${esc(w)}</div>`).join('')}
+  <div class="verdict ${cls}"><span class="dot" style="background:${cls === 'ok' ? 'var(--ok)' : cls === 'bad' ? 'var(--bad)' : '#8892AE'}"></span><div>
+    <div class="big">${t.status_ytd == null ? 'No month closed yet' : t.status_ytd === 'over' ? 'Over budget' : t.status_ytd === 'under' ? 'Under budget' : 'On target'} — ${e.year}${e.closed_name ? ' to end of ' + e.closed_name : ''}</div>
+    <div class="sub">Spent ${chf(t.actual_ytd)} against a budget of ${chf(t.budget_ytd)}: ${chf(Math.abs(t.diff_ytd))} ${t.diff_ytd > 0 ? 'over' : 'under'}. Year forecast ${chf(t.forecast_year)} against ${chf(t.budget_year)}: ${chf(Math.abs(t.forecast_vs_budget))} ${t.forecast_vs_budget > 0 ? 'over' : 'under'}. On target = within ±${e.tolerance_pct}%.</div></div></div>
+  <div class="g4">
+    <div class="kpi"><div class="small">A month in Switzerland (all costs)</div><div class="v">${chf(L.CH.actual_month)}</div><div class="small">budget ${chf(L.CH.budget_month)}</div></div>
+    <div class="kpi"><div class="small">A month in Greece (all costs)</div><div class="v">${chf(L.GR.actual_month)}</div><div class="small">budget ${chf(L.GR.budget_month)}</div></div>
+    <div class="kpi"><div class="small">Day-to-day, Switzerland</div><div class="v">${chf(L.CH.living_actual_month)}</div><div class="small">budget ${chf(L.CH.living_budget_month)}</div></div>
+    <div class="kpi"><div class="small">Day-to-day, Greece</div><div class="v">${chf(L.GR.living_actual_month)}</div><div class="small">budget ${chf(L.GR.living_budget_month)}</div></div></div>
+  <div class="card"><h2>Month by month</h2><div class="legend" style="margin:6px 0 10px"><span><span class="sw" style="background:#3A4A75;height:10px"></span>Budget</span><span><span class="sw" style="background:#35D399;height:10px"></span>On target</span><span><span class="sw" style="background:#FF6B6B;height:10px"></span>Over</span><span><span class="sw" style="background:#7DB7FF;height:10px"></span>Under</span><span>Shaded = months in Greece</span></div>
+    ${barChart(e.months.map(m => ({x: m.name, note: m.location, budget: m.budget, actual: m.closed ? m.actual : null, status: m.status, band: m.location === 'GR' ? 'rgba(80,140,255,.07)' : null})), {h: 260})}</div>
+  <div class="card"><h2>By group, year to date</h2><table style="margin-top:8px"><thead><tr><th>Group</th><th>Budget to date</th><th>Actual to date</th><th>Difference</th><th class="l">Status</th><th>Year budget</th><th>Year forecast</th></tr></thead><tbody>
+    ${e.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${n0(g.budget_ytd)}</td><td>${n0(g.actual_ytd)}</td><td>${n0(g.actual_ytd - g.budget_ytd)}</td><td class="l">${stTag(g.status_ytd)}</td><td>${n0(g.budget_year)}</td><td>${n0(g.forecast_year)}</td></tr>`).join('')}
+    <tr style="font-weight:700"><td>Total</td><td>${n0(t.budget_ytd)}</td><td>${n0(t.actual_ytd)}</td><td>${n0(t.diff_ytd)}</td><td class="l">${stTag(t.status_ytd)}</td><td>${n0(t.budget_year)}</td><td>${n0(t.forecast_year)}</td></tr></tbody></table></div>
+  <div class="card"><h2>By category</h2><div class="sub">Each closed month shows the actual amount, coloured against its budget (hover for the budget). Open months show the budget in grey.</div>
+    <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Category</th><th class="l">Group</th>${MON.map((m, i) => `<th>${m}<br><span class="small">${e.months[i].location}</span></th>`).join('')}<th>Budget YTD</th><th>Actual YTD</th><th class="l">YTD</th><th>Year budget</th></tr></thead><tbody>
+    ${e.categories.map(r => `<tr><td>${esc(r.category)}</td><td class="l small">${esc(r.group)}</td>${r.budget.map((b, i) => i < c ? (!b && !r.actual[i] ? '<td></td>' : `<td class="${cellCls(r.status[i])}" title="Budget ${n0(b)}">${n0(r.actual[i])}</td>`) : `<td class="small" style="color:#5D6788">${b ? n0(b) : ''}</td>`).join('')}<td>${n0(r.budget_ytd)}</td><td>${n0(r.actual_ytd)}</td><td class="l">${stTag(r.status_ytd)}</td><td>${n0(r.budget_year)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return h;
+}
+
+// ---------------------------------------------------------------- loading, switching, login
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({})); return {status: r.status, j};
+}
+async function load() {
+  const r = await api('/api/data?env=' + S.env + (S.year ? '&year=' + S.year : ''));
+  if (r.status === 401) { S.env = 'dev'; setEnvButtons(); askLogin(r.j.password_set); return load(); }
+  if (r.status !== 200) { document.getElementById('main').innerHTML = `<div class="err">${esc(r.j.error || 'Could not load the data')}</div>`; return; }
+  S.data = r.j; render();
+}
+function render() {
+  const d = S.data, m = document.getElementById('main'); if (!d) return;
+  for (const k in CH) delete CH[k];
+  m.innerHTML = S.tab === 'pension' ? pPension(d) : S.tab === 'expenses' ? pExpenses(d) : pOverview(d);
+  const yrs = d.expense_years || [];
+  document.getElementById('yearPick').innerHTML = yrs.length > 1 ? `<select id="yearSel" aria-label="Expense year">${yrs.map(y => `<option ${d.expenses && d.expenses.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>` : (d.expenses ? `<span class="small">Expenses ${d.expenses.year}</span>` : '');
+  document.title = (S.env === 'prod' ? 'PROD · ' : 'DEV · ') + 'Pension & expenses';
+}
+function setEnvButtons() { document.getElementById('envDev').classList.toggle('on', S.env === 'dev'); document.getElementById('envProd').classList.toggle('on', S.env === 'prod'); document.getElementById('envProd').textContent = S.env === 'prod' ? 'Prod 🔓' : 'Prod 🔒'; }
+function askLogin(isSet) {
+  document.getElementById('loginMsg').textContent = isSet === false ? 'No prod password yet. Run: python scripts\\set_prod_password.py' : 'Enter the prod password.';
+  document.getElementById('modal').style.display = 'flex'; document.getElementById('pw').value = ''; setTimeout(() => document.getElementById('pw').focus(), 50);
+}
+async function doLogin() {
+  const r = await api('/api/login', {password: document.getElementById('pw').value});
+  if (r.j.ok) { document.getElementById('modal').style.display = 'none'; S.env = 'prod'; S.year = null; setEnvButtons(); load(); }
+  else document.getElementById('loginMsg').textContent = r.j.error || 'Wrong password';
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button,[data-go]'); if (!t) return;
+  if (t.dataset.tab || t.dataset.go) { S.tab = t.dataset.tab || t.dataset.go; history.replaceState(null, '', '#' + S.tab); navOn(); render(); scrollTo(0, 0); }
+  else if (t.dataset.env === 'dev') { if (S.env === 'prod') await api('/api/logout', {}); S.env = 'dev'; S.year = null; setEnvButtons(); load(); }
+  else if (t.dataset.env === 'prod') { const s = await api('/api/status'); if (s.j.prod_unlocked) { S.env = 'prod'; S.year = null; setEnvButtons(); load(); } else askLogin(s.j.prod_password_set); }
+  else if (t.id === 'reload') load();
+  else if (t.id === 'cancel') document.getElementById('modal').style.display = 'none';
+  else if (t.id === 'login') doLogin();
+});
+document.addEventListener('change', e => { if (e.target.id === 'yearSel') { S.year = e.target.value; load(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && document.getElementById('modal').style.display === 'flex') doLogin(); });
+function navOn() { document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab)); }
+navOn();
+load();
+</script>
+</body>
+</html>
