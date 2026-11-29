@@ -7,7 +7,7 @@ data/
 
 # --- Password hash -------------------------------------------------------------
 # recreate with: python scripts\set_prod_password.py
-config/
+auth/
 
 # --- Python ---------------------------------------------------------------------
 __pycache__/

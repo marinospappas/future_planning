@@ -17,7 +17,8 @@ Two dashboards under one overview, running on your own computer:
 | `scripts\pension\` | Pension model |
 | `scripts\expenses\` | Expense model |
 | `scripts\web\` | The dashboard page |
-| `config\` | `prod_auth.json` - the prod password, stored only as a hash |
+| `config\` | `settings.json` (where the exchange rates are) |
+| `auth\` | `prod_auth.json` (the prod password, stored only as a hash) |
 | `templates\` | Empty workbooks to start a new year or area |
 | `data\dev\pension\`, `data\dev\expenses\` | EXAMPLE numbers for development and testing |
 | `data\prod\pension\`, `data\prod\expenses\` | YOUR real numbers (password protected in the dashboard) |
@@ -60,7 +61,20 @@ Or double-click `start_dashboard.bat`.
 | Settings | Year, tolerance for "on target" (%), EUR/CHF rate, optional last closed month |
 | Months | CH or GR for each month |
 | Budget | One line per category with the CHF budget for each month |
-| Actuals | What you spent: date, category (from the drop-down), CHF or EUR |
+| Actuals | What you spent: date, category (from the drop-down), and the amount in CHF, EUR or GBP |
+
+## Exchange rates
+
+EUR and GBP amounts are converted to CHF at the rate of the expense's own date (or the last trading
+day before it), from the markets project's daily rates file:
+
+    C:\Users\marin\PyCharmMiscProject\index_analysis\data\fx_closes.csv
+
+That file is updated by the **Currencies** step (daily step 8) in the markets dashboard. Its location is
+the setting `fx_file` in `config\settings.json` - edit that line if the file moves (an example is in
+`templates\settings_example.json`). If the file is missing, the fallback rates `EUR_CHF` / `GBP_CHF` in
+the workbook's Settings sheet are used and the dashboard says so. An amount entered in CHF is always
+used as it is.
 
 ## How the verdicts are worked out
 

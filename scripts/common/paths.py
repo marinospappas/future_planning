@@ -7,7 +7,8 @@ Where everything lives. The project folder looks like this:
             pension/        pension and investment model
             expenses/       expense tracker model
             web/            the dashboard page
-        config/             prod_auth.json (the prod password, stored as a hash)
+        auth/               prod_auth.json (the prod password, stored as a hash)
+        config/             settings.json (where the exchange-rates file is)
         templates/          empty spreadsheets to copy when you start a new area or year
         data/
             dev/            example numbers, for building and testing
@@ -27,6 +28,7 @@ ROOT = Path(os.environ.get("PPT_ROOT") or Path(__file__).resolve().parents[2])
 SCRIPTS = ROOT / "scripts"
 WEB = SCRIPTS / "web"
 CONFIG = ROOT / "config"
+AUTH = ROOT / "auth"
 TEMPLATES = ROOT / "templates"
 DATA = ROOT / "data"
 ENVS = ("dev", "prod")

@@ -4,7 +4,7 @@ Set or change the password for the prod data in the dashboard.
 
     python scripts\\set_prod_password.py
 
-The password is stored only as a salted hash in config/prod_auth.json. If you forget it,
+The password is stored only as a salted hash in auth/prod_auth.json. If you forget it,
 run this script again to set a new one (your data files are not affected).
 """
 import getpass

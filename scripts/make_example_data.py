@@ -200,7 +200,8 @@ EXP_INSTR = [
     "Budget: one line per category with the planned CHF amount for each month. Group = Swiss flat, Living, "
     "Greece, Health, Car, Trips, Other, Taxes & reserves (or your own groups).",
     "Actuals: what you spent. Either one line per expense, or one line per category per month (e.g. from "
-    "your bank and card statements). Enter Amount_CHF, or Amount_EUR (converted). The Category must match "
+    "your bank and card statements). Enter Amount_CHF, or Amount_EUR, or Amount_GBP: EUR and GBP are "
+    "converted at the rate of that date from the rates file set in config/settings.json (fx_file). The Category must match "
     "a Budget line exactly - pick it from the list.",
     "Save and close Excel, then press Reload in the dashboard.",
 ]
@@ -211,7 +212,8 @@ def expense_workbook(path, year, example):
     ws = sheet(wb, "Settings", ["Setting", "Value", "Note"],
                [["Year", year, "The year of this file"],
                 ["Tolerance_pct", 5, "Within +/- this % of budget = on target"],
-                ["EUR_CHF", 0.95, "Rate for amounts entered in EUR"],
+                ["EUR_CHF", 0.95, "Fallback rate for EUR, only if the rates file (config/settings.json) is missing"],
+                ["GBP_CHF", 1.10, "Fallback rate for GBP, only if the rates file is missing"],
                 ["Closed_Through_Month", None, "Optional: last month to judge (1-12); blank = automatic"]],
                {"Setting": 24, "Value": 12, "Note": 60}, first=True)
     for row in ws.iter_rows(min_row=2, min_col=3, max_col=3):
@@ -239,11 +241,12 @@ def expense_workbook(path, year, example):
                     f = 1.5                          # example: air conditioning in July and August
                 amt = round(b * f, 2)
                 if g == "Greece" or (LOCATION[m] == "GR" and g == "Living"):
-                    act.append([dt.date(year, m + 1, 15), c, None, round(amt / 0.95, 2), "example (EUR)"])
+                    act.append([dt.date(year, m + 1, 15), c, None, round(amt / 0.95, 2), None, "example (EUR)"])
                 else:
-                    act.append([dt.date(year, m + 1, 15), c, amt, None, "example"])
-    ws = sheet(wb, "Actuals", ["Date", "Category", "Amount_CHF", "Amount_EUR", "Note"], act,
-               {"Category": 40, "Note": 24}, {"Amount_CHF": "#,##0.00", "Amount_EUR": "#,##0.00"})
+                    act.append([dt.date(year, m + 1, 15), c, amt, None, None, "example"])
+        act.append([dt.date(year, 3, 20), "Outings & hobbies", None, None, 45.0, "example (GBP): gift from the UK"])
+    ws = sheet(wb, "Actuals", ["Date", "Category", "Amount_CHF", "Amount_EUR", "Amount_GBP", "Note"], act,
+               {"Category": 40, "Note": 30}, {"Amount_CHF": "#,##0.00", "Amount_EUR": "#,##0.00", "Amount_GBP": "#,##0.00"})
     for row in ws.iter_rows(min_row=2):
         row[0].number_format = "dd.mm.yyyy"
     # a drop-down with the budget categories for the Category column
@@ -281,6 +284,9 @@ def main():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             made.append(dst)
+    from common.fx import SETTINGS_FILE, write_default_settings
+    if write_default_settings():
+        made.append(SETTINGS_FILE)
     for p in made:
         print("written:", p)
     print("Prod files are never overwritten. Fill data/prod with your real numbers.")

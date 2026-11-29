@@ -11,7 +11,7 @@ Leave the window open while you use it; stop it with Ctrl+C.
 - Reads the spreadsheets in data/dev (example numbers) or data/prod (your numbers) every time you
   press Reload, so edit in Excel, save, and reload.
 - The Dev/Prod switch is in the top bar. Prod asks for the password set with
-  python scripts\\set_prod_password.py  (stored only as a hash in config/prod_auth.json).
+  python scripts\\set_prod_password.py  (stored only as a hash in auth/prod_auth.json).
 - It answers only on this computer (127.0.0.1) and only reads the files; it never changes them.
 
 Needs:  pip install pandas openpyxl

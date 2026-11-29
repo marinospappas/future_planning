@@ -2,16 +2,20 @@
 Expense tracker: budget against actual spending, per category and month.
 
 Input: data/<env>/expenses/expenses_<year>.xlsx with four sheets
-    Settings  Setting | Value       Year, Tolerance_pct, EUR_CHF, Closed_Through_Month (optional)
+    Settings  Setting | Value       Year, Tolerance_pct, EUR_CHF and GBP_CHF (fallback rates),
+                                  Closed_Through_Month (optional)
     Months    Month | Name | Location     1..12, Jan..Dec, CH or GR (where you are that month)
     Budget    Category | Group | Jan .. Dec     the planned amount in CHF per month
-    Actuals   Date | Category | Amount_CHF | Amount_EUR | Note
-              one line per expense or one line per category and month; give CHF, or EUR
-              (converted at EUR_CHF). Categories must match the Budget sheet.
+    Actuals   Date | Category | Amount_CHF | Amount_EUR | Amount_GBP | Note
+              one line per expense or one line per category and month. Give CHF, or EUR, or GBP:
+              EUR and GBP are converted at the rate of the expense date from the markets project's
+              fx_closes.csv (see common/fx.py and config/settings.json), or at the Settings rates
+              if that file is missing. Categories must match the Budget sheet.
 
 A month counts as "closed" (and gets an on target / over / under verdict) up to
 Closed_Through_Month, or, if that is blank, up to the month of the latest expense entered.
 """
+from common.fx import Converter
 from common.sheets import SheetError, blank, num, read_settings, read_sheet, to_date
 
 DAY_TO_DAY = ("Living", "Greece")       # groups that depend on where you are (for the CH/GR comparison)
@@ -31,6 +35,7 @@ def load(path):
     year = int(num(st.get("Year"), 0)) or int(path.stem.split("_")[-1])
     tol = num(st.get("Tolerance_pct"), 5) / 100
     eur = num(st.get("EUR_CHF"), 0.95)
+    fx = Converter({"EUR": eur, "GBP": num(st.get("GBP_CHF"), 1.10)})
 
     mdf = read_sheet(path, "Months", ["Month", "Location"])
     loc = {int(num(m)): str(l).strip().upper() for m, l in zip(mdf["Month"], mdf["Location"]) if not blank(m)}
@@ -58,8 +63,12 @@ def load(path):
             wrong_year += 1
             continue
         chf = num(r.get("Amount_CHF"), None) if not blank(r.get("Amount_CHF")) else None
+        if chf is None and not blank(r.get("Amount_EUR")):
+            chf = fx.chf(num(r.get("Amount_EUR")), "EUR", d)
+        if chf is None and not blank(r.get("Amount_GBP")):
+            chf = fx.chf(num(r.get("Amount_GBP")), "GBP", d)
         if chf is None:
-            chf = num(r.get("Amount_EUR"), 0.0) * eur
+            continue
         c = str(r["Category"]).strip()
         if c not in cats:
             unknown[c] = unknown.get(c, 0) + chf
@@ -122,8 +131,12 @@ def load(path):
                         + ", ".join(f"{k} (CHF {v:,.0f})" for k, v in unknown.items()))
     if wrong_year:
         warnings.append(f"{wrong_year} line(s) in Actuals are dated outside {year} and were skipped")
+    fxi = fx.info()
+    if fxi["used"]["fallback"]:
+        warnings.append(f"{fxi['used']['fallback']} EUR/GBP line(s) converted at the fallback rates in Settings "
+                        f"(rates file {'not found' if not fxi['found'] else 'has no rate for that date'}: {fxi['file']})")
     return {
-        "year": year, "file": path.name, "tolerance_pct": tol * 100, "eur_chf": eur, "closed_through": closed,
+        "year": year, "file": path.name, "tolerance_pct": tol * 100, "eur_chf": eur, "fx": fxi, "closed_through": closed,
         "closed_name": MONTHS[closed - 1] if closed else None, "entries": entries,
         "months": month_rows, "categories": rows, "groups": list(groups.values()), "total": total,
         "by_location": {loc_code: {"budget_month": per_month(loc_code, "budget"),

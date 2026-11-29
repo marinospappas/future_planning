@@ -1,5 +1,5 @@
 """
-The prod password. Only a salted hash is stored (config/prod_auth.json), never the password.
+The prod password. Only a salted hash is stored (auth/prod_auth.json), never the password.
 Set or change it with:   python scripts\\set_prod_password.py
 
 The password protects the dashboard's prod view. It does not encrypt the spreadsheet files
@@ -12,9 +12,9 @@ import os
 import secrets
 import time
 
-from .paths import CONFIG
+from .paths import AUTH
 
-AUTH_FILE = CONFIG / "prod_auth.json"
+AUTH_FILE = AUTH / "prod_auth.json"
 ITERATIONS = 300_000
 SESSION_HOURS = 8
 _sessions = {}            # token -> expiry time; forgotten when the server stops
@@ -30,7 +30,7 @@ def password_set():
 
 
 def set_password(password):
-    CONFIG.mkdir(parents=True, exist_ok=True)
+    AUTH.mkdir(parents=True, exist_ok=True)
     salt = secrets.token_hex(16)
     AUTH_FILE.write_text(json.dumps({"salt": salt, "iterations": ITERATIONS,
                                      "hash": _hash(password, salt)}, indent=1), encoding="utf-8")
