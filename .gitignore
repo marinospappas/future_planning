@@ -1,0 +1,34 @@
+# Pension_Planning_and_Tracking - keep only the code, templates and docs in git.
+
+# --- Data: never in git -------------------------------------------------------
+# prod = your real numbers (private); dev = example data, rebuilt with
+#   python scripts\make_example_data.py --dev-reset
+data/
+
+# --- Password hash -------------------------------------------------------------
+# recreate with: python scripts\set_prod_password.py
+config/
+
+# --- Python ---------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+
+# --- Excel / Office temporary and lock files ----------------------------------
+~$*
+*.tmp
+*.bak
+
+# --- Operating system clutter ---------------------------------------------------
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Safety net: no spreadsheets outside templates/ -----------------------------
+*.xlsx
+*.xls
+*.csv
+!templates/*.xlsx
