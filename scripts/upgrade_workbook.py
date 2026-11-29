@@ -9,11 +9,13 @@ What it does (nothing is ever deleted or overwritten):
   - first saves a backup next to it: pension_plan.backup_<date>_<time>.xlsx
   - Settings: adds the settings that are missing, with the template's value and note
               (your existing values stay as they are)
-  - adds the sheets Pensions and Pots with the template's names (UK Pension 1, UK Pension 2,
-    Greek Pension; UK Pension Pot 1, UK Pension Pot 2, Swiss Portfolio, Swiss Locked Account),
-    amounts left blank for you to fill in - only if those sheets do not exist yet
-  - Capital: adds the columns Pot, Currency and Value if missing (your rows stay; give each
-    row its pot - pick it from the list); Sales: adds the column Pot
+  - adds the sheets Pensions (and, to an existing Pensions sheet, any template pension it does not
+    have yet) and Start (the five start values: UK Growth Fund, UK Bonds Fund, Swiss Pension
+    Capital, Swiss 3rd Pillar Capital, Swiss Cash, Swiss Locked Account) - the Start sheet replaces
+    the older Pots sheet; to an existing Start sheet it adds missing lines and the Locked_Until column;
+    amounts left blank for you to fill in
+  - Capital and Sales: adds the columns Pot (with the list UK Growth Fund, UK Bonds Fund,
+    Swiss Portfolio), Currency and Value if missing; your rows stay
   - replaces the Instructions sheet with the current one
 
 Close the workbook in Excel first. The dashboard reads the file again when you press Reload.
@@ -29,10 +31,11 @@ from openpyxl import load_workbook  # noqa: E402
 from openpyxl.styles import Alignment  # noqa: E402
 
 from common.paths import pension_file  # noqa: E402
-from make_example_data import (CHF, FILL, HEAD, NOTE, PENSION_INSTR, PENSION_SETTINGS, PENSIONS, POTS,  # noqa: E402
+from make_example_data import (CHF, FILL, HEAD, NOTE, PENSION_INSTR, PENSION_SETTINGS, PENSIONS, POT_NAMES,  # noqa: E402
+                               START, START_HEAD, start_rows,
                                _dropdown, instructions, sheet)
 
-ORDER = ["Settings", "Pensions", "Pots", "Capital", "Flows", "Sales", "Instructions"]
+ORDER = ["Settings", "Pensions", "Start", "Pots", "Capital", "Flows", "Sales", "Instructions"]
 
 
 def header(ws):
@@ -74,37 +77,81 @@ def upgrade(path):
         _dropdown(ws, '"CHF,EUR,GBP"', "B2:B50", "Currency", "CHF, EUR or GBP")
         _dropdown(ws, '"Yes,No"', "F2:F50", "Inflation linked", "Yes or No")
         done.append("added the Pensions sheet (" + ", ".join(p[0] for p in PENSIONS) + "): fill in Annual_Amount")
+    else:                                        # existing sheet: add template pensions it does not have yet
+        ws = wb["Pensions"]
+        names = {str(r[0].value).strip().lower() for r in ws.iter_rows(min_row=2) if r[0].value}
+        for n, c, d, l, note in PENSIONS:
+            if n.lower() not in names:
+                ws.append([n, c, None, d, None, l, note])
+                r = ws.max_row
+                ws.cell(row=r, column=3).number_format = CHF
+                ws.cell(row=r, column=4).number_format = ws.cell(row=r, column=5).number_format = "dd.mm.yyyy"
+                done.append(f"Pensions: added {n} ({c}) - fill in its Annual_Amount "
+                            "(if you had renamed it, delete this new line)")
 
-    if "Pots" not in wb.sheetnames:
-        ws = sheet(wb, "Pots", ["Pot", "Country", "Role", "Locked_Until", "Note"], [list(p) for p in POTS],
-                   {"Pot": 26, "Note": 80})
+    if "Start" not in wb.sheetnames:
+        ws = sheet(wb, "Start", START_HEAD, start_rows(False), {"Item": 26, "Kind": 16, "Value": 14, "Note": 80}, {"Value": CHF})
         for row in ws.iter_rows(min_row=2):
-            row[3].number_format = "dd.mm.yyyy"
-        _dropdown(ws, '"Managed,Hold"', "C2:C50", "Role", "Managed or Hold")
-        done.append("added the Pots sheet (" + ", ".join(p[0] for p in POTS) + ")")
+            row[5].number_format = "dd.mm.yyyy"
+        _dropdown(ws, '"Hold,Pension (taxed),Locked,Cash"', "B2:B50", "Kind", "Hold, Pension (taxed), Locked or Cash")
+        _dropdown(ws, '"CHF,EUR,GBP"', "C2:C50", "Currency", "CHF, EUR or GBP")
+        _dropdown(ws, '"Growth,Bonds,Gold,Cash"', "E2:E50", "Bucket", "Growth, Bonds, Gold or Cash (Hold items)")
+        done.append("added the Start sheet (UK Growth Fund, UK Bonds Fund, Swiss Pension Capital, Swiss 3rd Pillar "
+                    "Capital, Swiss Cash): enter the five start values")
+    else:                                        # existing Start sheet: new columns and lines
+        ws = wb["Start"]
+        if add_column(ws, "Locked_Until", 13, "dd.mm.yyyy"):
+            done.append("Start: added the column Locked_Until")
+        h = header(ws)
+        names = {str(r[0].value).strip().lower() for r in ws.iter_rows(min_row=2) if r[0].value}
+        for n, k, c, b, lk, note in START:
+            if n.lower() not in names:
+                row = {"Item": n, "Kind": k, "Currency": c, "Bucket": b or None, "Locked_Until": lk, "Note": note}
+                ws.append([row.get(col) for col in h])
+                ws.cell(row=ws.max_row, column=h.index("Locked_Until") + 1).number_format = "dd.mm.yyyy"
+                done.append(f"Start: added {n} ({k}) - enter its Value")
+        for dv in list(ws.data_validations.dataValidation):
+            if "Pension (taxed)" in str(dv.formula1) and "Locked" not in str(dv.formula1):
+                ws.data_validations.dataValidation.remove(dv)
+                _dropdown(ws, '"Hold,Pension (taxed),Locked,Cash"', f"B2:B50", "Kind", "Hold, Pension (taxed), Locked or Cash")
+    if "Pots" in wb.sheetnames:
+        done.append("the Pots sheet is no longer used (the Start sheet replaces it): you can delete it")
 
-    npots = max(wb["Pots"].max_row - 1, 1)
+    pot_list = '"' + ",".join(POT_NAMES) + '"'
+
+    def repoint(ws, col):                     # the Pot drop-down: the new pot names
+        for dv in list(ws.data_validations.dataValidation):
+            f = str(dv.formula1 or "")
+            if f.startswith("=Pots!") or "Swiss Portfolio" in f:
+                ws.data_validations.dataValidation.remove(dv)
+        _dropdown(ws, pot_list, f"{col}2:{col}5000", "Unknown pot", "Pick a pot: " + ", ".join(POT_NAMES))
+
     cap = wb["Capital"]
     for name, width, fmt in (("Pot", 24, None), ("Currency", 10, None), ("Value", 14, CHF)):
         if add_column(cap, name, width, fmt):
             done.append(f"Capital: added the column {name}")
-            col = cap.cell(row=1, column=header(cap).index(name) + 1).column_letter
-            if name == "Pot":
-                _dropdown(cap, f"=Pots!$A$2:$A${npots + 1}", f"{col}2:{col}5000", "Unknown pot", "Pick a pot from the Pots sheet")
-            elif name == "Currency":
+            if name == "Currency":
+                col = cap.cell(row=1, column=header(cap).index(name) + 1).column_letter
                 _dropdown(cap, '"CHF,EUR,GBP"', f"{col}2:{col}5000", "Currency", "CHF, EUR or GBP")
+    if not any(pot_list.strip('"') in str(dv.formula1) for dv in cap.data_validations.dataValidation):
+        repoint(cap, cap.cell(row=1, column=header(cap).index("Pot") + 1).column_letter)
     if "Sales" in wb.sheetnames:
         sa = wb["Sales"]
         if add_column(sa, "Pot", 24):
             done.append("Sales: added the column Pot")
-            col = sa.cell(row=1, column=header(sa).index("Pot") + 1).column_letter
-            _dropdown(sa, f"=Pots!$A$2:$A${npots + 1}", f"{col}2:{col}5000", "Unknown pot", "Pick a pot from the Pots sheet")
-
+        if not any(pot_list.strip('"') in str(dv.formula1) for dv in sa.data_validations.dataValidation):
+            repoint(sa, sa.cell(row=1, column=header(sa).index("Pot") + 1).column_letter)
     pot_col = header(cap).index("Pot") + 1
+    start_year = next((r[1].value for r in st.iter_rows(min_row=2) if str(r[0].value).strip() == "Plan_Start_Year"), None)
+    in_start = sum(1 for r in range(2, cap.max_row + 1) if start_year and cap.cell(row=r, column=1).value == start_year)
+    if in_start:
+        done.append(f"Capital: {in_start} line(s) for the start year {start_year} - while they are there they are used "
+                    "instead of the Start sheet; delete them to let the plan do the start")
     missing = sum(1 for r in range(2, cap.max_row + 1)
-                  if cap.cell(row=r, column=1).value not in (None, "") and cap.cell(row=r, column=pot_col).value in (None, ""))
+                  if cap.cell(row=r, column=1).value not in (None, "", start_year)
+                  and cap.cell(row=r, column=pot_col).value in (None, ""))
     if missing:
-        done.append(f"Capital: {missing} row(s) have no Pot yet - pick one for each (until then they show as '(no pot given)')")
+        done.append(f"Capital: {missing} later row(s) have no Pot - pick one ({', '.join(POT_NAMES)})")
     inc = next((r[1].value for r in st.iter_rows(min_row=2) if str(r[0].value).strip() == "Annual_Income"), None)
     if done and inc not in (None, "", 0):
         done.append(f"Settings: Annual_Income is {inc}. Once your pensions are in the Pensions sheet, set it to 0 "
@@ -141,7 +188,9 @@ def main():
         print(f"Upgraded {path}:")
         for d in done:
             print("  -", d)
-        print("\nNext: open it in Excel, fill in the Pensions amounts, check the Pots, and give each Capital row its Pot.")
+        print("\nNext: open it in Excel. In the Start sheet enter the start values; in Pensions the yearly amounts. "
+              "The plan takes off the withdrawal tax and splits the Swiss Portfolio itself; the Pension page shows "
+              "every step. The Capital sheet is only for later year ends.")
     else:
         print(f"{path} already matches the template: nothing to do.")
 

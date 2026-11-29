@@ -55,6 +55,18 @@ DEFAULTS = {"Horizon_Years": 30, "Annual_Income": 0, "Annual_Spending_Plan": 0, 
             "Gold_pct": 0, "Gold_Band_pct": 20,
             "Net_Taxable_Income": 0, "Gains_Limit_pct": 50, "Min_Holding_Months": 6, "Turnover_Multiple": 5}
 FALLBACK_FX = {"CHF": 1.0, "EUR": 0.95, "GBP": 1.10}
+MANAGED_POT = "Swiss Portfolio"
+# Tax on capital payouts from pension savings (2nd pillar, pillar 3a), canton Solothurn: the canton's
+# withholding-tax tariff for capital payouts, which includes the federal tax (Quellensteuertarife,
+# BGS 614.159.031, valid from 1.1.2021). Residents are taxed at 1/4 of the ordinary cantonal tariff
+# times the canton/commune/church multipliers plus 1/5 of the federal tariff; this table is a close
+# estimate of that total. For the exact figure use the tax office's calculator and Capital_Tax_pct.
+CAPITAL_TAX = {  # marginal brackets (width CHF, rate %); from 750'000 the tax is 8.6% of the whole amount
+    "Married": [(20000, 0.0), (5000, 1.5), (25000, 4.5), (25000, 6.0), (25000, 6.5), (25000, 7.8),
+                (25000, 8.5), (625000, 9.3)],
+    "Single": [(20000, 1.5), (5000, 4.5), (25000, 6.0), (25000, 6.5), (25000, 7.5), (25000, 8.5),
+               (25000, 9.0), (150000, 9.5), (450000, 8.9)],
+}
 MAIN_POT = "(no pot given)"
 
 
@@ -65,6 +77,10 @@ def _settings(path):
     if not s["Plan_Start_Year"]:
         raise SheetError(f"{path.name}, Settings: Plan_Start_Year is missing")
     s["_fx_raw"] = {"EUR": raw.get("Plan_EUR_CHF"), "GBP": raw.get("Plan_GBP_CHF")}
+    t = raw.get("Capital_Tax_Tariff")
+    s["Capital_Tax_Tariff"] = "Single" if not blank(t) and str(t).strip().lower().startswith("s") else "Married"
+    s["Capital_Tax_pct"] = None if blank(raw.get("Capital_Tax_pct")) else num(raw.get("Capital_Tax_pct"))
+    s["_frozen"] = to_date(raw.get("Start_Frozen_On"))
     return s
 
 
@@ -140,15 +156,21 @@ def _pots(path, names_in_capital):
             role = "Managed" if blank(r.get("Role")) else str(r.get("Role")).strip().capitalize()
             if role not in ("Managed", "Hold"):
                 raise SheetError(f"{path.name}, Pots: Role must be Managed or Hold (found '{r.get('Role')}' for {name})")
+            ccy = "CHF" if blank(r.get("Currency")) else str(r.get("Currency")).strip().upper()
+            if ccy not in ("CHF", "EUR", "GBP"):
+                raise SheetError(f"{path.name}, Pots: Currency must be CHF, EUR or GBP (found '{r.get('Currency')}' for {name})")
             pots[name] = {"name": name, "country": "" if blank(r.get("Country")) else str(r.get("Country")).strip(),
                           "role": role, "locked_until": to_date(r.get("Locked_Until")),
+                          "currency": ccy, "start_value": None if blank(r.get("Start_Value")) else num(r.get("Start_Value")),
+                          "bonds_pct": num(r.get("Bonds_pct"), 0) if not blank(r.get("Bonds_pct")) else None,
                           "note": "" if blank(r.get("Note")) else str(r.get("Note"))}
     unknown = [n for n in names_in_capital if n not in pots]
     if pots and unknown and unknown != [MAIN_POT]:
         raise SheetError(f"{path.name}, Capital: pot(s) {', '.join(unknown)} are not in the Pots sheet "
                          f"(defined: {', '.join(pots)})")
     for n in names_in_capital:                       # older workbooks: one managed pot
-        pots.setdefault(n, {"name": n, "country": "", "role": "Managed", "locked_until": None, "note": ""})
+        pots.setdefault(n, {"name": n, "country": "", "role": "Managed", "locked_until": None, "currency": "CHF",
+                            "start_value": None, "bonds_pct": None, "note": ""})
     return pots
 
 
@@ -213,10 +235,13 @@ def load(path, expenses_by_year=None):
     cdf = read_sheet(path, "Capital", ["Year", "Holding", "Bucket"])
     conv = fx.Converter({c: v for c, v in plan_fx.items() if c != "CHF"})
     holdings = defaultdict(list)
+    unfilled = defaultdict(int)                       # lines prepared for a year end but without a value yet
     for _, r in cdf.iterrows():
         if blank(r["Year"]):
             continue
         y = int(num(r["Year"]))
+        if blank(r.get("Value_CHF")) and blank(r.get("Value")) and not blank(r.get("Holding")):
+            unfilled[y] += 1
         if not blank(r.get("Value_CHF")):
             value, ccy, local = num(r.get("Value_CHF")), "CHF", None
         elif not blank(r.get("Value")):
@@ -239,9 +264,26 @@ def load(path, expenses_by_year=None):
             "holding": str(r["Holding"]), "isin": "" if blank(r.get("ISIN")) else str(r.get("ISIN")),
             "bucket": b, "value": value, "currency": ccy, "local_value": local,
             "cost": None if blank(r.get("Cost_Basis_CHF")) else num(r.get("Cost_Basis_CHF"))})
-    if start not in holdings:
-        raise SheetError(f"{path.name}, Capital: no lines for the start year {start}")
-    pots = _pots(path, sorted({h["pot"] for hs in holdings.values() for h in hs}))
+    start_lines = _start_sheet(path)
+    if start_lines:
+        for hs_ in holdings.values():               # rows without a pot belong to the managed portfolio
+            for h in hs_:
+                if h["pot"] == MAIN_POT:
+                    h["pot"] = MANAGED_POT
+        pots = _pots_from_start(path, start_lines, sorted({h["pot"] for hs in holdings.values() for h in hs}))
+    else:
+        pots = _pots(path, sorted({h["pot"] for hs in holdings.values() for h in hs}))
+    initial = None
+    if start_lines and start not in holdings:
+        initial = _start_split(start_lines, s, start, conv, span)
+        holdings[start] = initial["holdings"]
+    elif start_lines:
+        initial = {"ignored": True, "frozen_on": s["_frozen"]}
+    elif start not in holdings:
+        initial = _initial_split(path, pots, s, start, conv, span)
+        holdings[start] = initial["holdings"]
+    elif any(p_["start_value"] for p_ in pots.values()):
+        initial = {"ignored": True}               # the Capital sheet's start-year lines win
     actual = {y: sum(h["value"] for h in hs) for y, hs in holdings.items()}
     latest = max(y for y in holdings if y <= end)
 
@@ -369,7 +411,8 @@ def load(path, expenses_by_year=None):
         "plan_path": plan_path, "required_path": req_path, "projection": proj_path, "cash_plan": cash_plan,
         "actual_path": [{"year": y, "value": actual[y]} for y in sorted(actual) if start <= y <= end],
         "end_value_projected": proj_path[-1]["value"], "end_value_today": end_today,
-        "pensions": pensions, "plan_fx": plan_fx, "plan_fx_source": plan_fx_src,
+        "pensions": pensions, "plan_fx": plan_fx, "plan_fx_source": plan_fx_src, "initial": initial,
+        "unfilled": dict(unfilled), "start_frozen_on": s["_frozen"],
         "pots": pot_rows, "holdings": hs, "buckets": bucket, "bucket_targets": target, "can_sell": can_sell,
         "growth_change": growth_change, "gold_change": gold_change,
         "refill": refill, "sales": sales, "checks": checks,
@@ -523,3 +566,175 @@ def _action_plan(refill, hs, sellable, bucket, target, s, latest, w_next, growth
             "rows": rows, "trades": trades, "holdings": managed,
             "sell_total": sum(t["amount"] for t in sells), "gain_estimate": sum(gains) if gains else None,
             "pots": sorted(sellable)}
+
+
+def _initial_split(path, pots, s, start, conv, span):
+    """The start year built from the Pots sheet: each pot's Start_Value, split by the plan.
+    Hold pots: Bonds_pct in bonds, the rest in shares. Locked pots: shares.
+    Managed pots: cash = the next Cash_Years of withdrawals, bonds = the Bond_Years after (less the
+    bonds already in the Hold pots), gold = Gold_pct of the whole capital, shares = the rest."""
+    given = [p for p in pots.values() if p["start_value"]]
+    if not given:
+        raise SheetError(f"{path.name}: no start values. Enter each pot's Start_Value in the Pots sheet "
+                         f"(or lines for {start} in the Capital sheet)")
+    day = dt.date(start, 12, 31)
+    chf = {p["name"]: (p["start_value"] if p["currency"] == "CHF" else conv.chf(p["start_value"], p["currency"], day))
+           for p in given}
+    total = sum(chf.values())
+    out, rows = [], []
+
+    def put(p, bucket, value):
+        if value > 0.5:
+            out.append({"pot": p["name"], "account": "", "holding": f"{bucket} (start, from the plan)", "isin": "",
+                        "bucket": bucket, "value": value, "currency": "CHF", "local_value": None, "cost": None})
+
+    held_bonds = 0.0
+    for p in given:
+        if p["role"] == "Hold" or (p["locked_until"] and p["locked_until"] > dt.date(start + 1, 1, 15)):
+            b = chf[p["name"]] * (p["bonds_pct"] or 0) / 100 if p["role"] == "Hold" else 0.0
+            put(p, "Bonds", b)
+            put(p, "Growth", chf[p["name"]] - b)
+            held_bonds += b
+            rows.append({"pot": p["name"], "currency": p["currency"], "start_value": p["start_value"], "chf": chf[p["name"]],
+                         "how": "left as is" if p["role"] == "Hold" else "locked: shares",
+                         "split": {"Cash": 0.0, "Bonds": b, "Gold": 0.0, "Growth": chf[p["name"]] - b}})
+    managed = [p for p in given if p["role"] == "Managed" and not (p["locked_until"] and p["locked_until"] > dt.date(start + 1, 1, 15))]
+    want = {"Cash": span(start, s["Cash_Years"]),
+            "Bonds": max(span(start + int(s["Cash_Years"]), s["Bond_Years"]) - held_bonds, 0),
+            "Gold": s["Gold_pct"] / 100 * total}
+    for p in managed:                                 # the first managed pot takes the targets, the next ones the rest
+        left = chf[p["name"]]
+        split = {}
+        for b in ("Cash", "Bonds", "Gold"):
+            split[b] = min(want[b], left)
+            want[b] -= split[b]
+            left -= split[b]
+        split["Growth"] = left
+        for b, v in split.items():
+            put(p, b, v)
+        rows.append({"pot": p["name"], "currency": p["currency"], "start_value": p["start_value"], "chf": chf[p["name"]],
+                     "how": "split by the plan", "split": split})
+    short = {b: v for b, v in want.items() if v > 0.5}
+    return {"year": start, "holdings": out, "rows": rows, "total": total, "short": short, "ignored": False}
+
+
+# ------------------------------------------------------------------ the Start sheet
+def _start_sheet(path):
+    """Item | Kind | Currency | Value | Bucket | Note. Kind: Hold (not managed by the plan; Bucket =
+    Growth or Bonds), Pension (taxed on withdrawal: 2nd pillar, 3rd pillar) or Cash."""
+    df = _optional(path, "Start", ["Item", "Kind", "Value"])
+    if df is None:
+        return None
+    out = []
+    for _, r in df.iterrows():
+        if blank(r["Item"]):
+            continue
+        k = "" if blank(r["Kind"]) else str(r["Kind"]).strip().lower()
+        kind = ("Hold" if k.startswith("hold") else "Cash" if k.startswith("cash") else "Locked" if k.startswith("lock")
+                else "Pension" if k else "")
+        if not kind:
+            raise SheetError(f"{path.name}, Start: Kind must be Hold, Pension (taxed), Locked or Cash (for {r['Item']})")
+        ccy = "CHF" if blank(r.get("Currency")) else str(r.get("Currency")).strip().upper()
+        if ccy not in ("CHF", "EUR", "GBP"):
+            raise SheetError(f"{path.name}, Start: Currency must be CHF, EUR or GBP (for {r['Item']})")
+        b = "Growth" if blank(r.get("Bucket")) else str(r.get("Bucket")).strip().capitalize()
+        locked = to_date(r.get("Locked_Until"))
+        if kind == "Locked" and locked is None:
+            raise SheetError(f"{path.name}, Start: {r['Item']} is Locked - give its Locked_Until date")
+        if kind in ("Hold", "Locked") and b not in ("Growth", "Bonds", "Cash", "Gold"):
+            raise SheetError(f"{path.name}, Start: Bucket must be Growth, Bonds, Gold or Cash (for {r['Item']})")
+        out.append({"item": str(r["Item"]).strip(), "kind": kind, "currency": ccy,
+                    "value": None if blank(r["Value"]) else num(r["Value"]), "bucket": b, "locked_until": locked,
+                    "note": "" if blank(r.get("Note")) else str(r.get("Note"))})
+    return out or None
+
+
+def _pots_from_start(path, lines, names_in_capital):
+    pots = {}
+    for ln in lines:
+        if ln["kind"] == "Hold":
+            pots[ln["item"]] = {"name": ln["item"], "country": "", "role": "Hold", "locked_until": None,
+                                "currency": ln["currency"], "start_value": ln["value"], "bonds_pct": None,
+                                "note": "not managed by the plan: counted, never traded"}
+        elif ln["kind"] == "Locked":
+            pots[ln["item"]] = {"name": ln["item"], "country": "CH", "role": "Managed", "locked_until": ln["locked_until"],
+                                "currency": ln["currency"], "start_value": ln["value"], "bonds_pct": None,
+                                "note": f"locked until {ln['locked_until']:%d.%m.%Y}: counted, then taxed and managed"}
+    pots[MANAGED_POT] = {"name": MANAGED_POT, "country": "CH", "role": "Managed", "locked_until": None,
+                         "currency": "CHF", "start_value": None, "bonds_pct": None,
+                         "note": "Swiss pension capital after tax + Swiss cash: managed by the plan"}
+    unknown = [n for n in names_in_capital if n not in pots]
+    if unknown:
+        raise SheetError(f"{path.name}, Capital: pot(s) {', '.join(unknown)} unknown - use "
+                         f"{', '.join(pots)}")
+    return pots
+
+
+def capital_tax(amount, tariff="Married", pct=None):
+    """Estimated tax on a capital payout from pension savings (all payouts of the year together)."""
+    if amount <= 0:
+        return 0.0
+    if pct is not None:
+        return amount * pct / 100
+    if amount >= 750000:
+        return amount * 0.086
+    tax, left = 0.0, amount
+    for width, rate in CAPITAL_TAX[tariff]:
+        part = min(left, width)
+        tax += part * rate / 100
+        left -= part
+        if left <= 0:
+            break
+    return tax
+
+
+def _start_split(lines, s, start, conv, span):
+    """The first year: values in CHF, the withdrawal tax on the pension capital, the managed capital
+    and its split into the four buckets by the plan's rules. Every step is kept for the dashboard."""
+    day = dt.date(start, 12, 31)
+    rows = []
+    for ln in lines:
+        v = ln["value"] or 0.0
+        chf = v if ln["currency"] == "CHF" else conv.chf(v, ln["currency"], day)
+        rows.append({**ln, "chf": chf})
+    taxed = sum(r["chf"] for r in rows if r["kind"] == "Pension")
+    tax = capital_tax(taxed, s["Capital_Tax_Tariff"], s["Capital_Tax_pct"])
+    cash_in = sum(r["chf"] for r in rows if r["kind"] == "Cash")
+    managed = taxed - tax + cash_in
+    held = {b: sum(r["chf"] for r in rows if r["kind"] in ("Hold", "Locked") and r["bucket"] == b) for b in BUCKETS}
+    held_uk = {b: sum(r["chf"] for r in rows if r["kind"] == "Hold" and r["bucket"] == b) for b in BUCKETS}
+    held_locked = {b: sum(r["chf"] for r in rows if r["kind"] == "Locked" and r["bucket"] == b) for b in BUCKETS}
+    for r in rows:                                    # the tax due when a locked pension account is withdrawn
+        if r["kind"] == "Locked":
+            r["tax_later"] = capital_tax(r["chf"], s["Capital_Tax_Tariff"], s["Capital_Tax_pct"])
+    total = managed + sum(held.values())
+    cash_years, bond_years = s["Cash_Years"], s["Bond_Years"]
+    need = {"Cash": span(start, cash_years), "Bonds": span(start + int(cash_years), bond_years)}
+    want = {"Cash": max(need["Cash"] - held["Cash"], 0), "Bonds": max(need["Bonds"] - held["Bonds"], 0),
+            "Gold": max(s["Gold_pct"] / 100 * total - held["Gold"], 0)}
+    split, left = {}, managed
+    for b in ("Cash", "Bonds", "Gold"):
+        split[b] = min(want[b], left)
+        left -= split[b]
+    split["Growth"] = left
+    holdings = []
+    for r in rows:
+        if r["kind"] in ("Hold", "Locked") and r["chf"] > 0.5:
+            holdings.append({"pot": r["item"], "account": "", "holding": r["item"], "isin": "", "bucket": r["bucket"],
+                             "value": r["chf"], "currency": r["currency"],
+                             "local_value": r["value"] if r["currency"] != "CHF" else None, "cost": None})
+    for b, v in split.items():
+        if v > 0.5:
+            holdings.append({"pot": MANAGED_POT, "account": "", "holding": f"{b} (start, from the plan)", "isin": "",
+                             "bucket": b, "value": v, "currency": "CHF", "local_value": None, "cost": v})
+    return {"year": start, "lines": rows, "taxed": taxed, "tax": tax,
+            "tax_rate": tax / taxed * 100 if taxed else 0.0,
+            "tax_how": f"{s['Capital_Tax_pct']}% (Settings)" if s["Capital_Tax_pct"] is not None
+            else f"Solothurn tariff for capital payouts incl. federal tax, {s['Capital_Tax_Tariff'].lower()}",
+            "cash_in": cash_in, "managed": managed, "held": held, "held_uk": held_uk, "held_locked": held_locked,
+            "total": total,
+            "need": need, "want": want, "split": split,
+            "withdrawals": [{"year": start + k, "amount": max(_w, 0)} for k, _w in
+                            ((k, span(start + k - 1, 1)) for k in range(1, int(cash_years + bond_years) + 1))],
+            "short": {b: want[b] - split[b] for b in ("Cash", "Bonds", "Gold") if want[b] - split[b] > 0.5},
+            "holdings": holdings, "ignored": False, "mode": "start_sheet"}

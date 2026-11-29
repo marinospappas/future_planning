@@ -71,6 +71,8 @@ PENSION_SETTINGS = [
     ("Inflation_pct", 1, "Expected inflation, % a year"),
     ("Plan_EUR_CHF", None, "CHF per euro for the pensions in the plan; blank = 12-month average from the rates file"),
     ("Plan_GBP_CHF", None, "CHF per pound for the pensions in the plan; blank = 12-month average from the rates file"),
+    ("Capital_Tax_Tariff", "Married", "Withdrawal tax on the pension capital: Married or Single (Solothurn tariff incl. federal tax)"),
+    ("Capital_Tax_pct", None, "Optional: your exact withdrawal tax in % of the pension capital (from the tax office's calculator)"),
     ("Cash_Years", 2, "Cash bucket: years of planned withdrawals"),
     ("Bond_Years", 5, "Bond bucket: years of planned withdrawals after the cash years (cash + bonds = 7 years)"),
     ("Safety_Floor_Years", 3, "Cash + bonds should not fall below this many years of withdrawals"),
@@ -83,29 +85,51 @@ PENSION_SETTINGS = [
 ]
 # the names used everywhere (Capital and Sales sheets, the dashboard); rename them here as you like
 PENSIONS = [  # name, currency, start, inflation-linked, note
+    ("Swiss Pension", "CHF", None, "Yes", "Paid from the start of the plan"),
     ("UK Pension 1", "GBP", None, "Yes", "Paid from the start of the plan"),
     ("UK Pension 2", "GBP", dt.date(2030, 1, 1), "Yes", "Starts 1 Jan 2030"),
     ("Greek Pension", "EUR", dt.date(2030, 1, 1), "No", "Starts 1 Jan 2030"),
 ]
-POTS = [  # name, country, role, locked until, note
-    ("UK Pension Pot 1", "UK", "Hold", None, "Left as it is for now: counts in growth and the bond buffer, never sold by the plan"),
-    ("UK Pension Pot 2", "UK", "Hold", None, "Left as it is for now: counts in growth and the bond buffer, never sold by the plan"),
-    ("Swiss Portfolio", "CH", "Managed", None, "Used for the withdrawals and the yearly refill (Saxo + ZKB)"),
-    ("Swiss Locked Account", "CH", "Managed", dt.date(2031, 6, 1), "Tied up until 1 Jun 2031: counts in growth until then"),
+# the start of the plan: five lines (rename them as you like; add lines if needed)
+START = [  # item, kind, currency, bucket, locked until, note
+    ("UK Growth Fund", "Hold", "GBP", "Growth", None, "Not managed by the plan: counted in the capital (shares), never traded"),
+    ("UK Bonds Fund", "Hold", "GBP", "Bonds", None, "Not managed by the plan: counted in the capital and the bond buffer, never traded"),
+    ("Swiss Pension Capital", "Pension (taxed)", "CHF", "", None, "2nd pillar / vested benefits: withdrawal tax, then managed by the plan"),
+    ("Swiss 3rd Pillar Capital", "Pension (taxed)", "CHF", "", None, "Pillar 3a: withdrawal tax (added to the 2nd pillar for the rate), then managed"),
+    ("Swiss Cash", "Cash", "CHF", "", None, "No tax: goes straight into the managed capital"),
+    ("Swiss Locked Account", "Locked", "CHF", "Growth", dt.date(2031, 6, 1),
+     "Tied up until Locked_Until: counted as shares until then, then taxed on withdrawal and managed"),
 ]
+START_HEAD = ["Item", "Kind", "Currency", "Value", "Bucket", "Locked_Until", "Note"]
+EXAMPLE_START = {"UK Growth Fund": 140000, "UK Bonds Fund": 70000, "Swiss Pension Capital": 600000,
+                 "Swiss 3rd Pillar Capital": 150000, "Swiss Cash": 120000, "Swiss Locked Account": 180000}
+MANAGED_POT = "Swiss Portfolio"
+POT_NAMES = [x[0] for x in START if x[1] in ("Hold", "Locked")] + [MANAGED_POT]
+
+
+def start_rows(example):
+    return [[n, k, c, EXAMPLE_START.get(n) if example else None, b, lk, note] for n, k, c, b, lk, note in START]
+
+
 PENSION_INSTR = [
     "Pension and investment plan - how to fill this workbook",
     "Settings: the plan. Amounts in today's francs; the dashboard adds inflation for later years.",
     "Pensions: one line per pension with its NAME, currency (CHF, EUR or GBP), yearly amount in today's money of "
     "that currency, and the date it starts (blank = from the start of the plan). End_Date is optional. "
     "Inflation_Linked = Yes if the pension rises with inflation, No if it stays the same. The names appear on the dashboard.",
-    "Pots: one line per capital pot with its NAME. Role = Managed (used for withdrawals and the yearly refill) or "
-    "Hold (counted in the capital and the buckets, but never sold by the plan). Locked_Until: the pot cannot be "
-    "sold before this date. Rename the pots here; use the same names in the Capital and Sales sheets.",
-    "Capital: one line per holding at each YEAR END (31 Dec), from your statements. Pot = a name from the Pots sheet "
-    "(pick it from the list). Bucket = Cash, Bonds, Gold or Growth. Give Value_CHF, or Currency (EUR/GBP) + Value: "
-    "those are converted at the 31 Dec rate. Cost_Basis_CHF = what you paid (for the gains check). "
-    "The first year (Plan_Start_Year) is the starting point; add the lines for each new year end.",
+    "Start (START HERE): the value of each item at 31 Dec of Plan_Start_Year, in its Currency. Kind = Hold: not "
+    "managed by the plan (the UK funds) - counted in the capital and its Bucket (Growth or Bonds), never traded. Kind = "
+    "Pension (taxed): Swiss pension capital (2nd pillar) and 3rd pillar - all of them are added together and the "
+    "Solothurn capital withdrawal tax is taken off (Settings: Capital_Tax_Tariff, or your exact % in Capital_Tax_pct). "
+    "Kind = Locked: an account tied up until Locked_Until (the Swiss locked account) - counted in the capital as "
+    "shares until then; the dashboard shows the tax due when it is withdrawn. "
+    "Kind = Cash: Swiss cash, no tax. Pension capital after tax + cash = the Swiss Portfolio, which the plan splits into "
+    "cash, bonds, gold and shares by the Settings. The Pension page shows every step of this calculation.",
+    "Capital (from the second year on): one line per holding at each later YEAR END (31 Dec), from your statements. "
+    "Pot = UK Growth Fund, UK Bonds Fund (the Hold items of the Start sheet) or Swiss Portfolio - pick it from the list. "
+    "Bucket = Cash, Bonds, Gold or Growth. Give Value_CHF, or Currency (EUR/GBP) + Value: those are converted at the "
+    "31 Dec rate. Cost_Basis_CHF = what you paid (for the gains check). Lines for the start year are optional: if you "
+    "enter them, they are used instead of the Start sheet.",
     "Flows: per year the income received (all pensions, in CHF) and the spending. Leave Spending_Actual blank to take it "
     "from that year's expense tracker. Leave Withdrawn_From_Capital blank to use spending minus income.",
     "Sales: every sale of an investment, with pot, purchase date and cost, so the dashboard can check the "
@@ -122,51 +146,6 @@ def _dropdown(ws, formula, cells, title, text):
     dv.add(cells)
 
 
-def _example_capital():
-    """Three year ends (start, a good year for shares, a bad one) for the four example pots."""
-    sp, lk, uk1, uk2 = (p[0] for p in (POTS[2], POTS[3], POTS[0], POTS[1]))
-    lines = [  # pot, account, holding, isin, bucket, currency, start value (in that currency)
-        (sp, "ZKB", "Savings account (cash bucket)", "", "Cash", "CHF", 140000),
-        (sp, "Saxo", "iShares Swiss Domestic Gov Bond 1-3", "CH0102530786", "Bonds", "CHF", 40000),
-        (sp, "Saxo", "iShares Core CHF Corporate Bond", "CH0226976816", "Bonds", "CHF", 40000),
-        (sp, "Saxo", "Physical gold ETF (CHF)", "GOLD-ETF", "Gold", "CHF", 57000),
-        (sp, "Saxo", "World equity ETF (CHF on SIX)", "WORLD-ETF", "Growth", "CHF", 270000),
-        (sp, "Saxo", "UBS ETF SPI", "CH0131872431", "Growth", "CHF", 180000),
-        (lk, "Vested benefits", "Equity strategy (locked)", "LOCKED-FUND", "Growth", "CHF", 180000),
-        (uk1, "UK provider 1", "UK gilts fund", "UK-BOND-1", "Bonds", "GBP", 60000),
-        (uk1, "UK provider 1", "Global equity fund", "UK-EQ-1", "Growth", "GBP", 70000),
-        (uk2, "UK provider 2", "Global equity fund", "UK-EQ-2", "Growth", "GBP", 60000),
-        (uk2, "UK provider 2", "UK bond fund", "UK-BOND-2", "Bonds", "GBP", 20000),
-    ]
-    ret = {2027: {"Cash": 0.005, "Bonds": 0.015, "Gold": 0.03, "Growth": 0.11},
-           2028: {"Cash": 0.005, "Bonds": 0.01, "Gold": 0.18, "Growth": -0.12}}
-    vals = {2026: [x[6] for x in lines]}
-    cost = {2026: [x[6] for x in lines]}
-    sold = {}
-    for y in (2027, 2028):
-        v = [round(vals[y - 1][i] * (1 + ret[y][x[4]])) for i, x in enumerate(lines)]
-        c = list(cost[y - 1])
-        v[0] -= 69000                                   # the year's withdrawal comes out of cash
-        if y == 2027:                                   # Jan 2027 nothing to refill yet (start year)
-            pass
-        else:                                           # Jan 2028, after a good 2027: cash refilled from the world ETF
-            amt = 140000 - vals[2027][0] + 0
-            amt = max(amt, 0)
-            v[0] += amt
-            v[4] -= amt
-            c[4] -= round(amt * cost[y - 1][4] / vals[y - 1][4])
-            sold[y] = amt
-        vals[y], cost[y] = v, c
-    rows = []
-    for y in (2026, 2027, 2028):
-        for i, (pot, acc, name, isin, b, ccy, _) in enumerate(lines):
-            if ccy == "CHF":
-                rows.append([y, pot, acc, name, isin, b, vals[y][i], None, None, None if b == "Cash" else cost[y][i]])
-            else:
-                rows.append([y, pot, acc, name, isin, b, None, ccy, vals[y][i], None])
-    return rows, sold
-
-
 def pension_workbook(path, example):
     wb = Workbook()
     st = [list(r) for r in PENSION_SETTINGS]
@@ -179,7 +158,7 @@ def pension_workbook(path, example):
     for row in ws.iter_rows(min_row=2, min_col=3, max_col=3):
         row[0].font = NOTE
 
-    amounts = {"UK Pension 1": 14000, "UK Pension 2": 9000, "Greek Pension": 8400} if example else {}
+    amounts = {"Swiss Pension": 18000, "UK Pension 1": 14000, "UK Pension 2": 9000, "Greek Pension": 8400} if example else {}
     ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note"],
                [[n, c, amounts.get(n), d, None, l, note] for n, c, d, l, note in PENSIONS],
                {"Pension": 24, "Annual_Amount": 15, "Note": 40}, {"Annual_Amount": CHF})
@@ -188,25 +167,22 @@ def pension_workbook(path, example):
     _dropdown(ws, '"CHF,EUR,GBP"', "B2:B50", "Currency", "CHF, EUR or GBP")
     _dropdown(ws, '"Yes,No"', "F2:F50", "Inflation linked", "Yes or No")
 
-    ws = sheet(wb, "Pots", ["Pot", "Country", "Role", "Locked_Until", "Note"], [list(p) for p in POTS],
-               {"Pot": 26, "Note": 80})
+    ws = sheet(wb, "Start", START_HEAD, start_rows(example), {"Item": 26, "Kind": 16, "Value": 14, "Locked_Until": 13, "Note": 80},
+               {"Value": CHF})
     for row in ws.iter_rows(min_row=2):
-        row[3].number_format = "dd.mm.yyyy"
-    _dropdown(ws, '"Managed,Hold"', "C2:C50", "Role", "Managed or Hold")
+        row[5].number_format = "dd.mm.yyyy"
+    _dropdown(ws, '"Hold,Pension (taxed),Locked,Cash"', "B2:B50", "Kind", "Hold, Pension (taxed), Locked or Cash")
+    _dropdown(ws, '"CHF,EUR,GBP"', "C2:C50", "Currency", "CHF, EUR or GBP")
+    _dropdown(ws, '"Growth,Bonds,Gold,Cash"', "E2:E50", "Bucket", "Growth, Bonds, Gold or Cash (Hold items)")
 
     cap_rows, flow_rows, sale_rows = [], [], []
     if example:
-        cap_rows, sold = _example_capital()
-        flow_rows = [[2027, 15100, None, None, "UK Pension 1 only; spending from the expense tracker"],
-                     [2028, 15300, 86000, 70700, "Example: spending above plan"]]
-        sale_rows = [[dt.date(2028, 1, 15), "Swiss Portfolio", "World equity ETF (CHF on SIX)", "WORLD-ETF", "Growth",
-                      dt.date(2026, 12, 15), sold[2028], round(sold[2028] * 0.9), "Yearly cash refill after a good year"],
-                     [dt.date(2028, 9, 10), "Swiss Portfolio", "UBS ETF SPI", "CH0131872431", "Growth",
-                      dt.date(2028, 5, 2), 2000, 1900, "Example of a too-short holding (flagged)"]]
+        flow_rows = [[2027, 33300, None, None, "Swiss Pension + UK Pension 1; spending from the expense tracker"],
+                     [2028, 33700, 86000, None, "Example: spending above plan"]]
     ws = sheet(wb, "Capital", ["Year", "Pot", "Account", "Holding", "ISIN", "Bucket", "Value_CHF", "Currency", "Value",
                                "Cost_Basis_CHF"], cap_rows,
                {"Pot": 24, "Holding": 36, "ISIN": 16}, {"Value_CHF": CHF, "Value": CHF, "Cost_Basis_CHF": CHF})
-    _dropdown(ws, f"=Pots!$A$2:$A${len(POTS) + 1}", "B2:B5000", "Unknown pot", "Pick a pot from the Pots sheet")
+    _dropdown(ws, '"' + ",".join(POT_NAMES) + '"', "B2:B5000", "Unknown pot", "Pick a pot: " + ", ".join(POT_NAMES))
     _dropdown(ws, '"Cash,Bonds,Gold,Growth"', "F2:F5000", "Bucket", "Cash, Bonds, Gold or Growth")
     _dropdown(ws, '"CHF,EUR,GBP"', "H2:H5000", "Currency", "CHF, EUR or GBP")
     sheet(wb, "Flows", ["Year", "Income_Received", "Spending_Actual", "Withdrawn_From_Capital", "Note"], flow_rows,
@@ -215,9 +191,70 @@ def pension_workbook(path, example):
                sale_rows, {"Pot": 24, "Holding": 34, "Note": 40}, {"Proceeds_CHF": CHF, "Cost_CHF": CHF})
     for row in ws.iter_rows(min_row=2):
         row[0].number_format = row[5].number_format = "dd.mm.yyyy"
-    _dropdown(ws, f"=Pots!$A$2:$A${len(POTS) + 1}", "B2:B5000", "Unknown pot", "Pick a pot from the Pots sheet")
+    _dropdown(ws, '"' + ",".join(POT_NAMES) + '"', "B2:B5000", "Unknown pot", "Pick a pot: " + ", ".join(POT_NAMES))
     instructions(wb, PENSION_INSTR + (["", "THIS FILE CONTAINS EXAMPLE NUMBERS ONLY (dev)."] if example else []))
     path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    if example:
+        _example_years(path)
+
+
+def _example_years(path):
+    """Example: year ends 2027 (good for shares) and 2028 (bad for shares, good for gold), starting from
+    the split the plan makes of the Start sheet."""
+    from openpyxl import load_workbook
+    from pension import model as pm
+    p = pm.load(path)
+    sp = p["initial"]["split"]
+    w = {c["year"]: c["withdrawal"] for c in p["cash_plan"]}
+    lines = [  # pot, account, holding, isin, bucket, currency, start value
+        (MANAGED_POT, "ZKB", "Savings account (cash bucket)", "", "Cash", "CHF", sp["Cash"]),
+        (MANAGED_POT, "Saxo", "iShares Swiss Domestic Gov Bond 1-3", "CH0102530786", "Bonds", "CHF", sp["Bonds"] / 2),
+        (MANAGED_POT, "Saxo", "iShares Core CHF Corporate Bond", "CH0226976816", "Bonds", "CHF", sp["Bonds"] / 2),
+        (MANAGED_POT, "Saxo", "Physical gold ETF (CHF)", "GOLD-ETF", "Gold", "CHF", sp["Gold"]),
+        (MANAGED_POT, "Saxo", "World equity ETF (CHF on SIX)", "WORLD-ETF", "Growth", "CHF", sp["Growth"] * 0.6),
+        (MANAGED_POT, "Saxo", "UBS ETF SPI", "CH0131872431", "Growth", "CHF", sp["Growth"] * 0.4),
+        ("UK Growth Fund", "UK provider", "UK Growth Fund", "", "Growth", "GBP", EXAMPLE_START["UK Growth Fund"]),
+        ("UK Bonds Fund", "UK provider", "UK Bonds Fund", "", "Bonds", "GBP", EXAMPLE_START["UK Bonds Fund"]),
+        ("Swiss Locked Account", "Vested benefits", "Equity strategy (locked)", "", "Growth", "CHF",
+         EXAMPLE_START["Swiss Locked Account"]),
+    ]
+    ret = {2027: {"Cash": 0.005, "Bonds": 0.015, "Gold": 0.03, "Growth": 0.11},
+           2028: {"Cash": 0.005, "Bonds": 0.01, "Gold": 0.18, "Growth": -0.12}}
+    vals, cost = {2026: [x[6] for x in lines]}, {2026: [x[6] for x in lines]}
+    sold = 0.0
+    for y in (2027, 2028):
+        v = [vals[y - 1][i] * (1 + ret[y][x[4]]) for i, x in enumerate(lines)]
+        c = list(cost[y - 1])
+        if y == 2028:                                   # Jan 2028, after a good 2027: cash refilled from the world ETF
+            sold = max(lines[0][6] - vals[2027][0], 0)
+            v[0] += sold
+            v[4] -= sold
+            c[4] -= sold * cost[y - 1][4] / vals[y - 1][4]
+        v[0] -= w.get(y, 0)                             # the year's withdrawal comes out of cash
+        vals[y], cost[y] = [round(x) for x in v], [round(x) for x in c]
+    wb = load_workbook(path)
+    ws = wb["Capital"]
+    for y in (2027, 2028):
+        for i, (pot, acc, name, isin, b, ccy, _) in enumerate(lines):
+            if ccy == "CHF":
+                ws.append([y, pot, acc, name, isin, b, vals[y][i], None, None, None if b == "Cash" else cost[y][i]])
+            else:
+                ws.append([y, pot, acc, name, isin, b, None, ccy, vals[y][i], None])
+    for r in range(2, ws.max_row + 1):
+        for col in (7, 9, 10):
+            ws.cell(row=r, column=col).number_format = CHF
+    ws = wb["Sales"]
+    for r in ([dt.date(2028, 1, 15), MANAGED_POT, "World equity ETF (CHF on SIX)", "WORLD-ETF", "Growth",
+               dt.date(2026, 12, 15), round(sold), round(sold * 0.9), "Yearly cash refill after a good year"],
+              [dt.date(2028, 9, 10), MANAGED_POT, "UBS ETF SPI", "CH0131872431", "Growth",
+               dt.date(2028, 5, 2), 2000, 1900, "Example of a too-short holding (flagged)"]):
+        ws.append(r)
+        ws.cell(row=ws.max_row, column=1).number_format = ws.cell(row=ws.max_row, column=6).number_format = "dd.mm.yyyy"
+    ws = wb["Flows"]
+    for r in range(2, ws.max_row + 1):
+        if ws.cell(row=r, column=1).value == 2028:
+            ws.cell(row=r, column=4).value = None       # withdrawn = spending - income
     wb.save(path)
 
 

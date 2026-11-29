@@ -227,6 +227,7 @@ function pPension(d) {
   <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${chf(st.Annual_Spending_Plan)} a year in today's CHF, minus the pensions · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
     <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
     ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>
+  ${startCard(p)}
   <div class="g2">${pensionsCard(p)}${potsCard(p)}</div>
   <div class="card"><h2>Year by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th>Capital</th><th>Required</th><th>Surplus / deficit</th><th class="l">Verdict</th><th>Withdrawn</th><th>Planned withdrawal</th><th>Sustainable next year</th><th>Adjust next year</th></tr></thead><tbody>
     ${p.years.map(y => `<tr><td>${y.year}</td><td>${n0(y.capital)}</td><td>${n0(y.required)}</td><td style="color:${y.on_track ? 'var(--ok)' : 'var(--bad)'}">${n0(y.surplus)}</td><td class="l">${y.on_track ? '<span class="tag t-ok">on track</span>' : '<span class="tag t-bad">deficit</span>'}</td><td>${y.year === p.start_year ? '–' : n0(y.withdrawn)}</td><td>${y.year === p.start_year ? '–' : n0(y.planned_withdrawal)}</td><td>${n0(y.sustainable_next)}</td><td style="color:${y.adjust_next >= 0 ? 'var(--ok)' : 'var(--bad)'}">${n0(y.adjust_next)}</td></tr>`).join('')}</tbody></table></div>
@@ -238,6 +239,60 @@ function pPension(d) {
     ${p.pots.map(pt => p.holdings.filter(x => x.pot === pt.name).map((x, i) => `<tr><td>${i ? '' : `<b>${esc(pt.name)}</b>`}</td><td class="l">${esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${x.currency !== 'CHF' && x.local_value != null ? esc(x.currency) + ' ' + n0(x.local_value) : ''}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')).join('')}</tbody></table></div>
     <div class="small" style="margin-top:6px">GBP and EUR values are converted at the 31 December rate from the rates file.</div></div>`;
   return h;
+}
+function startCard(p) {
+  const I = p.initial; if (!I) return Object.entries(p.unfilled || {}).map(([y, n]) => `<div class="banner">Year end ${esc(y)}: ${n} line(s) in the Capital sheet still without a value. That year counts once its 31 December values are entered.</div>`).join('');
+  const unf = Object.entries(p.unfilled || {}).map(([y, n]) => `<div class="banner">Year end ${esc(y)}: ${n} line(s) in the Capital sheet still without a value. That year counts once its 31 December values are entered.</div>`).join('');
+  if (I.ignored) return unf + (I.frozen_on
+    ? `<div class="banner" style="background:#123A2D;border-color:#1F5D47;color:#BFF5DC"><b>Start frozen</b> on ${esc(String(I.frozen_on).split('-').reverse().join('.'))}: the ${p.start_year} lines in the Capital sheet are the start; the Start sheet and later changes to the Settings no longer move it. Each year end: <span class="mono">python scripts\\year_state.py new-year</span>, then enter the 31 December values.</div>`
+    : `<div class="banner">The Capital sheet has lines for ${p.start_year}, so they are used as the start instead of the Start sheet. Delete them to let the plan calculate the start again.</div>`);
+  if (I.mode === 'start_sheet') return unf + startSheetCard(p, I);
+  const B = ['Cash', 'Bonds', 'Gold', 'Growth'], col = {Cash: '#90C2FF', Bonds: '#F5B94F', Gold: '#FFD36B', Growth: '#35D399'};
+  const tot = B.reduce((o, b) => (o[b] = I.rows.reduce((a, r) => a + (r.split[b] || 0), 0), o), {});
+  return `<div class="card"><h2>Start of the plan: end of ${I.year}</h2><div class="sub">From the Start_Values in the Pots sheet, split by the plan: the managed pot gets cash for the next ${p.settings.Cash_Years} years of withdrawals, bonds for the ${p.settings.Bond_Years} years after (less the bonds already in the UK pots), gold ${p.settings.Gold_pct}% of the capital, and the rest in shares. This is how to set the Swiss Portfolio up.</div>
+    <div class="scroll"><table style="margin-top:8px"><thead><tr><th>Pot</th><th>Entered</th><th>CHF</th><th class="l"></th>${B.map(b => `<th><span class="sw" style="background:${col[b]}"></span> ${b === 'Growth' ? 'Shares' : b}</th>`).join('')}</tr></thead><tbody>
+    ${I.rows.map(r => `<tr><td><b>${esc(r.pot)}</b></td><td>${esc(r.currency)} ${n0(r.start_value)}</td><td>${n0(r.chf)}</td><td class="l"><span class="tag ${r.how === 'split by the plan' ? 't-ok' : r.how.startsWith('locked') ? 't-warn' : 't-none'}">${esc(r.how)}</span></td>${B.map(b => `<td>${r.split[b] > 0.5 ? n0(r.split[b]) : '–'}</td>`).join('')}</tr>`).join('')}
+    <tr><td><b>All pots</b></td><td></td><td><b>${n0(I.total)}</b></td><td></td>${B.map(b => `<td><b>${n0(tot[b])}</b> <span class="small">${I.total ? (tot[b] / I.total * 100).toFixed(0) + '%' : ''}</span></td>`).join('')}</tr></tbody></table></div>
+    ${Object.keys(I.short || {}).length ? `<div class="small" style="color:var(--bad);margin-top:6px">The managed pot is too small for the targets: ${Object.entries(I.short).map(([b, v]) => esc(b) + ' ' + chf(v) + ' short').join(', ')}.</div>` : ''}
+    <div class="small" style="margin-top:6px">GBP and EUR start values are converted at the 31 December ${I.year} rate (or the latest rate in the file). For later year ends, enter the actual holdings in the Capital sheet.</div></div>`;
+}
+function startSheetCard(p, I) {
+  const st = p.settings, B = ['Cash', 'Bonds', 'Gold', 'Growth'], col = {Cash: '#90C2FF', Bonds: '#F5B94F', Gold: '#FFD36B', Growth: '#35D399'};
+  const dd = d => d ? String(d).split('-').reverse().join('.') : '';
+  const kindTag = l => l.kind === 'Hold' ? '<span class="tag t-none">not managed</span>' : l.kind === 'Pension' ? '<span class="tag t-warn">pension: taxed</span>' : l.kind === 'Locked' ? `<span class="tag t-warn">locked until ${dd(l.locked_until)}</span>` : '<span class="tag t-ok">cash</span>';
+  const goes = l => l.kind === 'Hold' ? 'counted as ' + (l.bucket === 'Growth' ? 'shares' : l.bucket.toLowerCase()) + ', never traded'
+    : l.kind === 'Pension' ? 'withdrawal tax, then Swiss Portfolio'
+    : l.kind === 'Locked' ? `counted as ${l.bucket === 'Growth' ? 'shares' : l.bucket.toLowerCase()} until ${dd(l.locked_until)}; then withdrawal tax (estimate ${chf(l.tax_later)}) and into the Swiss Portfolio` : 'Swiss Portfolio';
+  const hu = I.held_uk || I.held, hl = I.held_locked || {}, hasL = Object.values(hl).some(v => v > 0.5);
+  const ws = I.withdrawals || [], cy = st.Cash_Years, cashW = ws.slice(0, cy), bondW = ws.slice(cy);
+  const H = (n, t) => `<h3 style="margin:18px 0 6px;font-size:15px">${n}. ${t}</h3>`;
+  const heldTot = B.reduce((a, b) => a + (I.held[b] || 0), 0);
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h2>Start of the plan: end of ${I.year}</h2><span class="tag t-warn">provisional</span></div><div class="sub">How the start values become the four buckets. Entered in the Start sheet; every step below is calculated by the plan. <b>Provisional:</b> recalculated from the Start sheet and the Settings on every reload. When the pension starts, freeze it with <span class="mono">python scripts\\year_state.py freeze</span>.</div>
+    ${H(1, 'Start values')}
+    <table><thead><tr><th>Item</th><th class="l">Kind</th><th>Entered</th><th>CHF</th><th class="l">Goes to</th></tr></thead><tbody>
+    ${I.lines.map(l => `<tr><td><b>${esc(l.item)}</b></td><td class="l">${kindTag(l)}</td><td>${esc(l.currency)} ${n0(l.value)}</td><td>${n0(l.chf)}</td><td class="l small" style="white-space:normal">${goes(l)}</td></tr>`).join('')}</tbody></table>
+    ${H(2, 'Withdrawal tax on the pension capital')}
+    <table><tbody>
+      <tr><td>Pension capital withdrawn (all together, as the tax office adds them up)</td><td><b>${n0(I.taxed)}</b></td></tr>
+      <tr><td>Tax: ${esc(I.tax_how)}</td><td style="color:var(--bad)"><b>− ${n0(I.tax)}</b> <span class="small">(${I.tax_rate.toFixed(2)}%)</span></td></tr>
+      <tr><td>Pension capital after tax</td><td><b>${n0(I.taxed - I.tax)}</b></td></tr>
+      <tr><td>+ Swiss cash</td><td>${n0(I.cash_in)}</td></tr>
+      <tr><td><b>= Swiss Portfolio, managed by the plan</b></td><td><b style="font-size:16px">${n0(I.managed)}</b></td></tr></tbody></table>
+    <div class="small" style="margin-top:4px">Estimate. For the exact tax use the Solothurn tax calculator and enter the % in Settings → Capital_Tax_pct. Withdrawals of both spouses and of the 2nd and 3rd pillar in the same year are taxed together; spreading them over several years usually lowers the rate.</div>
+    ${H(3, 'Split of the Swiss Portfolio by the plan')}
+    <table><thead><tr><th class="l">Bucket</th><th class="l">Rule</th><th>Needed</th><th>Already in the funds not traded</th><th>Into the Swiss Portfolio</th></tr></thead><tbody>
+      <tr><td class="l"><span class="sw" style="background:${col.Cash}"></span> <b>Cash</b></td><td class="l small" style="white-space:normal">next ${cy} years of planned withdrawals: ${cashW.map(w => w.year + ' ' + n0(w.amount)).join(' + ')}</td><td>${n0(I.need.Cash)}</td><td>${I.held.Cash ? n0(I.held.Cash) : '–'}</td><td><b>${n0(I.split.Cash)}</b></td></tr>
+      <tr><td class="l"><span class="sw" style="background:${col.Bonds}"></span> <b>Bonds</b></td><td class="l small" style="white-space:normal">the ${st.Bond_Years} years after: ${bondW.map(w => w.year + ' ' + n0(w.amount)).join(' + ')}</td><td>${n0(I.need.Bonds)}</td><td>${I.held.Bonds ? '− ' + n0(I.held.Bonds) : '–'}</td><td><b>${n0(I.split.Bonds)}</b></td></tr>
+      <tr><td class="l"><span class="sw" style="background:${col.Gold}"></span> <b>Gold</b></td><td class="l small">${st.Gold_pct}% of the whole capital (${n0(I.total)})</td><td>${n0(st.Gold_pct / 100 * I.total)}</td><td>${I.held.Gold ? '− ' + n0(I.held.Gold) : '–'}</td><td><b>${n0(I.split.Gold)}</b></td></tr>
+      <tr><td class="l"><span class="sw" style="background:${col.Growth}"></span> <b>Shares</b></td><td class="l small">the rest of the Swiss Portfolio</td><td></td><td></td><td><b>${n0(I.split.Growth)}</b></td></tr>
+      <tr><td class="l"><b>Swiss Portfolio</b></td><td></td><td></td><td></td><td><b>${n0(I.managed)}</b></td></tr></tbody></table>
+    ${Object.keys(I.short || {}).length ? `<div class="small" style="color:var(--bad);margin-top:6px">The Swiss Portfolio is too small for the targets: ${Object.entries(I.short).map(([b, v]) => esc(b) + ' ' + chf(v) + ' short').join(', ')}.</div>` : ''}
+    ${H(4, 'The four buckets at the start')}
+    <table><thead><tr><th class="l">Bucket</th><th>UK funds (not managed)</th>${hasL ? '<th>Locked account</th>' : ''}<th>Swiss Portfolio</th><th>Total</th><th>Share of the capital</th></tr></thead><tbody>
+    ${B.map(b => { const t = (I.held[b] || 0) + (I.split[b] || 0); return `<tr><td class="l"><span class="sw" style="background:${col[b]}"></span> <b>${b === 'Growth' ? 'Shares' : b}</b></td><td>${hu[b] ? n0(hu[b]) : '–'}</td>${hasL ? `<td>${hl[b] ? n0(hl[b]) : '–'}</td>` : ''}<td>${I.split[b] > 0.5 ? n0(I.split[b]) : '–'}</td><td><b>${n0(t)}</b></td><td>${I.total ? (t / I.total * 100).toFixed(1) + '%' : ''}</td></tr>`; }).join('')}
+    <tr><td class="l"><b>Total capital</b></td><td><b>${n0(B.reduce((a, b) => a + (hu[b] || 0), 0))}</b></td>${hasL ? `<td><b>${n0(B.reduce((a, b) => a + (hl[b] || 0), 0))}</b></td>` : ''}<td><b>${n0(I.managed)}</b></td><td><b>${n0(I.total)}</b></td><td>100%</td></tr></tbody></table>
+    ${I.lines.filter(l => l.kind === 'Locked').map(l => `<div class="small" style="margin-top:6px"><b>${esc(l.item)}</b> is counted at its full value until ${dd(l.locked_until)}. When it is withdrawn, an estimated ${chf(l.tax_later)} withdrawal tax is due (taxed on its own if it is in a different year from the other withdrawals); the rest then joins the Swiss Portfolio.</div>`).join('')}
+    <div class="small" style="margin-top:6px">GBP values converted at the 31 December ${I.year} rate (or the latest rate in the file). This is how to set the Swiss Portfolio up. For later year ends, enter the actual holdings in the Capital sheet.</div></div>`;
 }
 function pensionsCard(p) {
   const cp = p.cash_plan || [], xs = cp.map(c => c.year), fx = p.plan_fx || {}, src = p.plan_fx_source || {};
@@ -252,7 +307,7 @@ function potsCard(p) {
   const pots = p.pots || [], tot = pots.reduce((a, x) => a + x.value, 0);
   const role = x => x.locked ? `<span class="tag t-warn">locked until ${esc(String(x.locked_until).split('-').reverse().join('.'))}</span>` : x.role === 'Hold' ? '<span class="tag t-none">left as is</span>' : '<span class="tag t-ok">managed</span>';
   const bk = ['Cash', 'Bonds', 'Gold', 'Growth'].filter(b => pots.some(x => x.buckets[b]));
-  return `<div class="card"><h2>Capital pots end of ${p.latest_year}</h2><div class="sub">From the Pots sheet · all pots count in the capital and the buckets; only managed, unlocked pots are sold for the refill</div>
+  return `<div class="card"><h2>Capital pots end of ${p.latest_year}</h2><div class="sub">All pots count in the capital and the buckets; only the managed pot${(p.pots || []).filter(x => x.sellable).length > 1 ? 's' : ''} (${(p.pots || []).filter(x => x.sellable).map(x => esc(x.name)).join(', ') || '–'}) ${(p.pots || []).filter(x => x.sellable).length > 1 ? 'are' : 'is'} traded</div>
     <table style="margin-top:8px"><thead><tr><th>Pot</th><th class="l"></th>${bk.map(b => `<th>${b}</th>`).join('')}<th>Total</th></tr></thead><tbody>
     ${pots.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="l">${role(x)}</td>${bk.map(b => `<td>${x.buckets[b] ? n0(x.buckets[b]) : '–'}</td>`).join('')}<td><b>${n0(x.value)}</b> <span class="small">${tot ? (x.value / tot * 100).toFixed(0) + '%' : ''}</span></td></tr>`).join('')}
     <tr><td><b>All pots</b></td><td></td>${bk.map(b => `<td><b>${n0(p.buckets[b])}</b></td>`).join('')}<td><b>${n0(tot)}</b></td></tr></tbody></table>
