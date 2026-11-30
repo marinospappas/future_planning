@@ -15,7 +15,8 @@ Input: data/<env>/pension/pension_plan.xlsx with these sheets
               Cash_Years, Bond_Years, Safety_Floor_Years   bucket sizes in years of withdrawals
               Gold_pct, Gold_Band_pct  gold bucket: target share of the capital, and how far (in % of
                                    that target) it may drift before it is rebalanced (0 = no gold)
-              Net_Taxable_Income, Gains_Limit_pct          realized gains limit (private investor)
+              Net_Taxable_Income, Gains_Limit_pct          realized gains limit (private investor); without
+                                   Net_Taxable_Income: 90% of the planned pensions of each year
               Min_Holding_Months, Turnover_Multiple        the other private-investor checks
     Pensions  Pension | Currency | Annual_Amount | Start_Date | End_Date | Inflation_Linked | Note
               one line per pension, NAMED as you like; amounts in today's money of that currency.
@@ -56,6 +57,7 @@ DEFAULTS = {"Horizon_Years": 30, "Annual_Income": 0, "Annual_Spending_Plan": 0, 
             "Net_Taxable_Income": 0, "Gains_Limit_pct": 50, "Min_Holding_Months": 6, "Turnover_Multiple": 5}
 FALLBACK_FX = {"CHF": 1.0, "EUR": 0.95, "GBP": 1.10}
 MANAGED_POT = "Swiss Portfolio"
+NET_OF_PENSIONS = 0.9      # Net_Taxable_Income not given: this share of the pensions (pensions less deductions)
 # Tax on capital payouts from pension savings (2nd pillar, pillar 3a), canton Solothurn: the canton's
 # withholding-tax tariff for capital payouts, which includes the federal tax (Quellensteuertarife,
 # BGS 614.159.031, valid from 1.1.2021). Residents are taxed at 1/4 of the ordinary cantonal tariff
@@ -134,6 +136,26 @@ def _pensions(path, s, plan_fx):
     for p in out:
         p["chf_today"] = p["amount"] * plan_fx[p["currency"]]
     return out
+
+
+def _pension_warnings(pensions, s):
+    """Things in the inputs that would count a pension twice."""
+    w, seen, amounts = [], {}, {}
+    listed = [p for p in pensions if p["name"] != "Other income (Settings)" and p["amount"]]
+    for p in listed:
+        key = p["name"].strip().lower()
+        if key in seen:
+            w.append(f"The pension '{p['name']}' appears twice in the Pensions sheet: both lines are counted.")
+        seen[key] = p
+        a = (p["currency"], round(p["amount"]))
+        if a in amounts and amounts[a] != key:
+            w.append(f"'{amounts[a]}' and '{p['name']}' have the same amount ({p['currency']} {p['amount']:,.0f}): "
+                     "the same pension entered twice under two names? Both are counted.")
+        amounts[a] = p["name"]
+    if s["Annual_Income"] and listed:
+        w.append(f"Settings → Annual_Income ({s['Annual_Income']:,.0f}) is counted on top of the Pensions sheet. "
+                 "If it is the same pensions, set Annual_Income to 0.")
+    return w
 
 
 def _share_of_year(p, y):
@@ -360,44 +382,57 @@ def load(path, expenses_by_year=None):
     sellable_pots = {r["name"] for r in pot_rows if r["sellable"]}
 
     # ------------------------------------------------------------- buckets and the refill suggestion
-    bucket = {b: sum(h["value"] for h in hs if h["bucket"] == b) for b in BUCKETS}
+    # Hold pots (the UK funds) are a reserve for the very end: in the total capital and the verdict, but not in
+    # the buckets, their targets or the yearly refill.
+    reserve = {n for n, p_ in pots.items() if p_["role"] == "Hold"}
+    plan_h = lambda y: [h for h in holdings.get(y, []) if h["pot"] not in reserve]
+    hs_plan = plan_h(latest)
+    plan_capital = sum(h["value"] for h in hs_plan)
+    bucket = {b: sum(h["value"] for h in hs_plan if h["bucket"] == b) for b in BUCKETS}
     can_sell = {b: sum(h["value"] for h in hs if h["bucket"] == b and h["pot"] in sellable_pots) for b in BUCKETS}
     target = {"Cash": span(latest, s["Cash_Years"]),
               "Bonds": span(latest + int(s["Cash_Years"]), s["Bond_Years"]),
-              "Gold": s["Gold_pct"] / 100 * actual[latest]}
-    target["Growth"] = max(actual[latest] - target["Cash"] - target["Bonds"] - target["Gold"], 0)
+              "Gold": s["Gold_pct"] / 100 * plan_capital}
+    target["Growth"] = max(plan_capital - target["Cash"] - target["Bonds"] - target["Gold"], 0)
 
     sales = _sales(path, s)
     prev = max([y for y in holdings if y < latest], default=None)
     growth_change = None
     if prev is not None:
-        g_prev = sum(h["value"] for h in holdings[prev] if h["bucket"] == "Growth")
+        g_prev = sum(h["value"] for h in plan_h(prev) if h["bucket"] == "Growth")
         g_sold = sum(x["proceeds"] for x in sales if x["year"] == latest and x["bucket"] == "Growth")
         if g_prev > 0:
             growth_change = (bucket["Growth"] + g_sold) / g_prev - 1
-    g_start = sum(h["value"] for h in holdings[start] if h["bucket"] == "Growth")
-    gold_prev = sum(h["value"] for h in holdings[prev] if h["bucket"] == "Gold") if prev is not None else 0
+    g_start = sum(h["value"] for h in plan_h(start) if h["bucket"] == "Growth")
+    gold_prev = sum(h["value"] for h in plan_h(prev) if h["bucket"] == "Gold") if prev is not None else 0
     gold_sold = sum(x["proceeds"] for x in sales if x["year"] == latest and x["bucket"] == "Gold")
     gold_change = (bucket["Gold"] + gold_sold) / gold_prev - 1 if gold_prev > 0 else None
     refill = _refill(bucket, target, growth_change, bucket["Growth"] >= g_start, span(latest, s["Safety_Floor_Years"]),
                      s["Gold_Band_pct"] / 100, can_sell)
     refill["from_pots"] = sorted(sellable_pots)
-    refill["plan"] = _action_plan(refill, hs, sellable_pots, bucket, target, s, latest,
+    refill["plan"] = _action_plan(refill, hs_plan, sellable_pots, bucket, target, s, latest,
                                   planned_w(latest + 1), growth_change, gold_change)
     refill["not_sold"] = [{"name": r["name"], "why": f"locked until {r['locked_until']:%d.%m.%Y}" if r["locked"]
                            else "left as is"} for r in pot_rows if not r["sellable"]]
 
     # ------------------------------------------------------------- private-investor checks per year
     checks = []
-    gains_limit = s["Gains_Limit_pct"] / 100 * s["Net_Taxable_Income"]
+    def net_income(y):                        # Net_Taxable_Income, or until it is known 90% of that year's pensions
+        return s["Net_Taxable_Income"] if s["Net_Taxable_Income"] > 0 else NET_OF_PENSIONS * income(y)
+
+    def gains_limit_of(y):
+        return s["Gains_Limit_pct"] / 100 * net_income(y)
+    net_source = ("Settings (Net_Taxable_Income)" if s["Net_Taxable_Income"] > 0
+                  else f"estimate: {NET_OF_PENSIONS:.0%} of the planned pensions of each year")
     for y in sorted({x["year"] for x in sales}):
         sy = [x for x in sales if x["year"] == y]
         gains = sum(x["gain"] for x in sy if x["gain"] is not None)
         proceeds = sum(x["proceeds"] for x in sy)
         base = actual.get(y - 1)
         short = [x for x in sy if x["held_ok"] is False]
+        gains_limit = gains_limit_of(y)
         checks.append({"year": y, "sales": len(sy), "gains": gains, "gains_limit": gains_limit,
-                       "gains_ok": gains_limit <= 0 or gains <= gains_limit,
+                       "net_income": net_income(y), "gains_ok": gains_limit <= 0 or gains <= gains_limit,
                        "turnover": 2 * proceeds, "turnover_limit": s["Turnover_Multiple"] * base if base else None,
                        "turnover_ok": (2 * proceeds <= s["Turnover_Multiple"] * base) if base else None,
                        "short_holdings": len(short), "holding_ok": not short})
@@ -411,10 +446,14 @@ def load(path, expenses_by_year=None):
         "plan_path": plan_path, "required_path": req_path, "projection": proj_path, "cash_plan": cash_plan,
         "actual_path": [{"year": y, "value": actual[y]} for y in sorted(actual) if start <= y <= end],
         "end_value_projected": proj_path[-1]["value"], "end_value_today": end_today,
-        "pensions": pensions, "plan_fx": plan_fx, "plan_fx_source": plan_fx_src, "initial": initial,
+        "pensions": pensions, "pension_warnings": _pension_warnings(pensions, s), "plan_fx": plan_fx, "plan_fx_source": plan_fx_src, "initial": initial,
         "unfilled": dict(unfilled), "start_frozen_on": s["_frozen"],
-        "pots": pot_rows, "holdings": hs, "buckets": bucket, "bucket_targets": target, "can_sell": can_sell,
+        "pots": pot_rows, "holdings": hs, "buckets": bucket, "plan_capital": plan_capital,
+        "reserve": {"total": sum(h["value"] for h in hs if h["pot"] in reserve), "pots": sorted(reserve),
+                    "by_bucket": {b: sum(h["value"] for h in hs if h["pot"] in reserve and h["bucket"] == b) for b in BUCKETS}}, "bucket_targets": target, "can_sell": can_sell,
         "growth_change": growth_change, "gold_change": gold_change,
+        "gains_limit_next": gains_limit_of(latest + 1), "net_income_next": net_income(latest + 1),
+        "net_income_source": net_source,
         "refill": refill, "sales": sales, "checks": checks,
         "status": None if not last else {"year": last["year"], "on_track": last["on_track"],
                                          "surplus": last["surplus"], "adjust_next": last["adjust_next"],
@@ -701,17 +740,18 @@ def _start_split(lines, s, start, conv, span):
     tax = capital_tax(taxed, s["Capital_Tax_Tariff"], s["Capital_Tax_pct"])
     cash_in = sum(r["chf"] for r in rows if r["kind"] == "Cash")
     managed = taxed - tax + cash_in
-    held = {b: sum(r["chf"] for r in rows if r["kind"] in ("Hold", "Locked") and r["bucket"] == b) for b in BUCKETS}
+    held = {b: sum(r["chf"] for r in rows if r["kind"] == "Locked" and r["bucket"] == b) for b in BUCKETS}   # counts for the targets
     held_uk = {b: sum(r["chf"] for r in rows if r["kind"] == "Hold" and r["bucket"] == b) for b in BUCKETS}
     held_locked = {b: sum(r["chf"] for r in rows if r["kind"] == "Locked" and r["bucket"] == b) for b in BUCKETS}
     for r in rows:                                    # the tax due when a locked pension account is withdrawn
         if r["kind"] == "Locked":
             r["tax_later"] = capital_tax(r["chf"], s["Capital_Tax_Tariff"], s["Capital_Tax_pct"])
-    total = managed + sum(held.values())
+    plan_total = managed + sum(held.values())                 # the capital the buckets are built from
+    total = plan_total + sum(held_uk.values())                # + the UK reserve: the whole capital
     cash_years, bond_years = s["Cash_Years"], s["Bond_Years"]
     need = {"Cash": span(start, cash_years), "Bonds": span(start + int(cash_years), bond_years)}
     want = {"Cash": max(need["Cash"] - held["Cash"], 0), "Bonds": max(need["Bonds"] - held["Bonds"], 0),
-            "Gold": max(s["Gold_pct"] / 100 * total - held["Gold"], 0)}
+            "Gold": max(s["Gold_pct"] / 100 * plan_total - held["Gold"], 0)}
     split, left = {}, managed
     for b in ("Cash", "Bonds", "Gold"):
         split[b] = min(want[b], left)
@@ -732,7 +772,7 @@ def _start_split(lines, s, start, conv, span):
             "tax_how": f"{s['Capital_Tax_pct']}% (Settings)" if s["Capital_Tax_pct"] is not None
             else f"Solothurn tariff for capital payouts incl. federal tax, {s['Capital_Tax_Tariff'].lower()}",
             "cash_in": cash_in, "managed": managed, "held": held, "held_uk": held_uk, "held_locked": held_locked,
-            "total": total,
+            "total": total, "plan_total": plan_total, "reserve": sum(held_uk.values()),
             "need": need, "want": want, "split": split,
             "withdrawals": [{"year": start + k, "amount": max(_w, 0)} for k, _w in
                             ((k, span(start + k - 1, 1)) for k in range(1, int(cash_years + bond_years) + 1))],

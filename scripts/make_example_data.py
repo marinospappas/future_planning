@@ -92,8 +92,8 @@ PENSIONS = [  # name, currency, start, inflation-linked, note
 ]
 # the start of the plan: five lines (rename them as you like; add lines if needed)
 START = [  # item, kind, currency, bucket, locked until, note
-    ("UK Growth Fund", "Hold", "GBP", "Growth", None, "Not managed by the plan: counted in the capital (shares), never traded"),
-    ("UK Bonds Fund", "Hold", "GBP", "Bonds", None, "Not managed by the plan: counted in the capital and the bond buffer, never traded"),
+    ("UK Growth Fund", "Hold", "GBP", "Growth", None, "Reserve for the very end: in the total capital, not in the buckets or the yearly buffer, never traded"),
+    ("UK Bonds Fund", "Hold", "GBP", "Bonds", None, "Reserve for the very end: in the total capital, not in the buckets or the yearly buffer, never traded"),
     ("Swiss Pension Capital", "Pension (taxed)", "CHF", "", None, "2nd pillar / vested benefits: withdrawal tax, then managed by the plan"),
     ("Swiss 3rd Pillar Capital", "Pension (taxed)", "CHF", "", None, "Pillar 3a: withdrawal tax (added to the 2nd pillar for the rate), then managed"),
     ("Swiss Cash", "Cash", "CHF", "", None, "No tax: goes straight into the managed capital"),
@@ -118,7 +118,7 @@ PENSION_INSTR = [
     "that currency, and the date it starts (blank = from the start of the plan). End_Date is optional. "
     "Inflation_Linked = Yes if the pension rises with inflation, No if it stays the same. The names appear on the dashboard.",
     "Start (START HERE): the value of each item at 31 Dec of Plan_Start_Year, in its Currency. Kind = Hold: not "
-    "managed by the plan (the UK funds) - counted in the capital and its Bucket (Growth or Bonds), never traded. Kind = "
+    "managed by the plan (the UK funds): a reserve for the very end - counted in the total capital and the verdict, but not in the buckets, the yearly cash/bond buffer or the gold target, and never traded. Kind = "
     "Pension (taxed): Swiss pension capital (2nd pillar) and 3rd pillar - all of them are added together and the "
     "Solothurn capital withdrawal tax is taken off (Settings: Capital_Tax_Tariff, or your exact % in Capital_Tax_pct). "
     "Kind = Locked: an account tied up until Locked_Until (the Swiss locked account) - counted in the capital as "
@@ -214,11 +214,11 @@ def _example_years(path):
         (MANAGED_POT, "Saxo", "Physical gold ETF (CHF)", "GOLD-ETF", "Gold", "CHF", sp["Gold"]),
         (MANAGED_POT, "Saxo", "World equity ETF (CHF on SIX)", "WORLD-ETF", "Growth", "CHF", sp["Growth"] * 0.6),
         (MANAGED_POT, "Saxo", "UBS ETF SPI", "CH0131872431", "Growth", "CHF", sp["Growth"] * 0.4),
-        ("UK Growth Fund", "UK provider", "UK Growth Fund", "", "Growth", "GBP", EXAMPLE_START["UK Growth Fund"]),
-        ("UK Bonds Fund", "UK provider", "UK Bonds Fund", "", "Bonds", "GBP", EXAMPLE_START["UK Bonds Fund"]),
-        ("Swiss Locked Account", "Vested benefits", "Equity strategy (locked)", "", "Growth", "CHF",
-         EXAMPLE_START["Swiss Locked Account"]),
     ]
+    # the Start sheet's own items (not traded): one line each, under the name given in the Start sheet
+    for ln in p["initial"]["lines"]:
+        if ln["kind"] in ("Hold", "Locked") and ln["value"]:
+            lines.append((ln["item"], "", ln["item"], "", ln["bucket"], ln["currency"], ln["value"]))
     ret = {2027: {"Cash": 0.005, "Bonds": 0.015, "Gold": 0.03, "Growth": 0.11},
            2028: {"Cash": 0.005, "Bonds": 0.01, "Gold": 0.18, "Growth": -0.12}}
     vals, cost = {2026: [x[6] for x in lines]}, {2026: [x[6] for x in lines]}

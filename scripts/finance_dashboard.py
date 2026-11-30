@@ -12,12 +12,17 @@ Leave the window open while you use it; stop it with Ctrl+C.
   press Reload, so edit in Excel, save, and reload.
 - The Dev/Prod switch is in the top bar. Prod asks for the password set with
   python scripts\\set_prod_password.py  (stored only as a hash in auth/prod_auth.json).
-- It answers only on this computer (127.0.0.1) and only reads the files; it never changes them.
+- It answers only on this computer (127.0.0.1). The pages only read the files; the command pane on
+  the left runs the project's own scripts (only those listed in COMMANDS below, one at a time, with
+  live output). Commands on prod data need the prod password to be unlocked first.
 
 Needs:  pip install pandas openpyxl
 """
 import argparse
 import datetime as dt
+import os
+import subprocess
+import time
 import json
 import sys
 import threading
@@ -34,6 +39,133 @@ from common.paths import ROOT, WEB, expense_files, pension_file  # noqa: E402
 from common.sheets import SheetError, clean  # noqa: E402
 
 COOKIE = "ppt_session"
+SCRIPTS = Path(__file__).resolve().parent
+LAST_RUNS = ROOT / "config" / "last_runs.json"
+
+# ---------------------------------------------------------------- the commands of the pane
+# id, group, title, help, arguments (after "python scripts\"), uses the data area {env}, confirm, runnable
+COMMANDS = [
+    ("upgrade", "Workbook", "Upgrade the pension workbook",
+     "Adds what newer versions need (sheets, columns, settings) and keeps your entries. Backup first.",
+     ["upgrade_workbook.py", "--env", "{env}"], True, False, True),
+    ("freeze", "Start & year end", "Freeze the start",
+     "When the pension starts: writes the start state (the plan's split of the Start sheet) into the Capital sheet. "
+     "From then on it no longer changes. Backup first.",
+     ["year_state.py", "freeze", "--env", "{env}"], True, True, True),
+    ("newyear", "Start & year end", "Prepare the next year end",
+     "Each 31 December: copies the last year end's lines to the next year with the values blank - "
+     "then type in the values from your statements. Backup first.",
+     ["year_state.py", "new-year", "--env", "{env}"], True, False, True),
+    ("setup", "Setup", "Create missing files",
+     "Writes the templates, creates the dev examples and empty prod workbooks if they are missing. "
+     "Never overwrites prod.",
+     ["make_example_data.py"], False, False, True),
+    ("devreset", "Setup", "Rebuild the dev example",
+     "Recreates the dev example workbooks from scratch (dev only - prod is never touched).",
+     ["make_example_data.py", "--dev-reset"], False, True, True),
+    ("password", "Setup", "Set the prod password",
+     "Asks for the password twice - run it in a PowerShell window in the project folder (Copy), not from here.",
+     ["set_prod_password.py"], False, False, False),
+]
+CMD = {c[0]: c for c in COMMANDS}
+GROUPS = ["Start & year end", "Workbook", "Setup"]
+JLOCK = threading.Lock()
+JOB = {"id": None, "title": "", "env": None, "state": "idle", "lines": [], "start": None, "end": None, "proc": None,
+       "stop": False, "seq": 0}
+
+
+def cmd_args(cid, env):
+    return [a.replace("{env}", env) for a in CMD[cid][4]]
+
+
+def shown(cid, env):
+    return "python scripts\\" + " ".join(cmd_args(cid, env))
+
+
+def load_last():
+    try:
+        return json.loads(LAST_RUNS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_last(key, ok, secs):
+    last = load_last()
+    last[key] = {"at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "ok": ok, "secs": round(secs)}
+    try:
+        LAST_RUNS.parent.mkdir(parents=True, exist_ok=True)
+        LAST_RUNS.write_text(json.dumps(last, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def jlog(line):
+    with JLOCK:
+        JOB["lines"].append(line.rstrip("\r\n"))
+        del JOB["lines"][:-3000]
+        JOB["seq"] += 1
+
+
+def run_job(cid, env):
+    t0 = time.time()
+    jlog(f"=== {CMD[cid][2]}   {shown(cid, env)}")
+    ok = False
+    try:
+        penv = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        p = subprocess.Popen([sys.executable, "-u", str(SCRIPTS / CMD[cid][4][0])] + cmd_args(cid, env)[1:],
+                             cwd=ROOT, env=penv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                             bufsize=1, creationflags=flags)
+        with JLOCK:
+            JOB["proc"] = p
+        for line in p.stdout:
+            jlog(line)
+        rc = p.wait()
+        ok = rc == 0 and not JOB["stop"]
+        jlog("Stopped." if JOB["stop"] else ("Done." if ok else f"Finished with an error (exit code {rc})."))
+    except Exception as e:
+        jlog(f"Could not run it: {e}")
+    secs = time.time() - t0
+    with JLOCK:
+        JOB.update(state="done" if ok else ("stopped" if JOB["stop"] else "failed"), end=time.time(), proc=None)
+        JOB["seq"] += 1
+    save_last(f"{cid}:{env}" if CMD[cid][5] else cid, ok, secs)
+
+
+def start_job(cid, env):
+    c = CMD.get(cid)
+    if c is None or not c[7]:
+        return False, "this command cannot be run from here"
+    with JLOCK:
+        if JOB["state"] == "running":
+            return False, "another command is still running"
+        JOB.update(id=cid, title=c[2], env=env, state="running", lines=[], start=time.time(), end=None, stop=False,
+                   seq=JOB["seq"] + 1)
+    threading.Thread(target=run_job, args=(cid, env), daemon=True).start()
+    return True, "started"
+
+
+def stop_job():
+    with JLOCK:
+        JOB["stop"] = JOB["state"] == "running"
+        p = JOB["proc"]
+    if p is not None:
+        try:
+            p.terminate()
+        except Exception:
+            pass
+
+
+def job_state(since=0):
+    with JLOCK:
+        return {k: JOB[k] for k in ("id", "title", "env", "state", "start", "end", "seq")} | {
+            "lines": JOB["lines"][since:], "total": len(JOB["lines"]), "last": load_last()}
+
+
+def commands(env):
+    return {"groups": GROUPS, "items": [{"id": c[0], "group": c[1], "title": c[2], "help": c[3], "cmd": shown(c[0], env),
+                                          "env": c[5], "confirm": c[6], "runnable": c[7]} for c in COMMANDS]}
 
 
 def build(env, year=None):
@@ -216,6 +348,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             page = WEB / "index.html"
             return self._send(page.read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/api/commands":
+            env = (q.get("env") or ["dev"])[0]
+            return self._send(commands(env if env in ("dev", "prod") else "dev"))
+        if u.path == "/api/job":
+            since = (q.get("since") or ["0"])[0]
+            return self._send(job_state(int(since) if since.isdigit() else 0))
         if u.path == "/api/status":
             return self._send({"prod_password_set": auth.password_set(), "prod_unlocked": auth.valid(self._token())})
         if u.path == "/api/data":
@@ -247,6 +385,17 @@ class Handler(BaseHTTPRequestHandler):
             if not token:
                 return self._send({"ok": False, "error": "Wrong password"}, code=401)
             return self._send({"ok": True}, cookie=f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/")
+        if self.path == "/api/run":
+            cid, env = str(body.get("id", "")), str(body.get("env", "dev"))
+            if env not in ("dev", "prod"):
+                return self._send({"ok": False, "error": "unknown data area"}, code=400)
+            if cid in CMD and CMD[cid][5] and env == "prod" and not auth.valid(self._token()):
+                return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
+            ok, msg = start_job(cid, env)
+            return self._send({"ok": ok, "error": None if ok else msg}, code=200 if ok else 409)
+        if self.path == "/api/stop":
+            stop_job()
+            return self._send({"ok": True})
         if self.path == "/api/logout":
             auth.logout(self._token())
             return self._send({"ok": True}, cookie=f"{COOKIE}=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/")

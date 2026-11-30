@@ -60,7 +60,7 @@ It saves a backup first, adds what is missing (sheets, columns, settings) and ke
 |---|---|
 | Settings | The plan: start year, horizon, planned spending (today's CHF), returns, planning rates for EUR/GBP pensions (blank = 12-month average), bucket sizes, gold, tax limits |
 | Pensions | **Names** your pensions: one line each with currency (CHF/EUR/GBP), yearly amount in today's money, start date (blank = from the start), optional end date, and whether it rises with inflation. Template: Swiss Pension and UK Pension 1 (from the start), UK Pension 2 and Greek Pension (from 1.1.2030) |
-| Start | **Start here**: the values at 31 Dec of Plan_Start_Year - Swiss Locked Account (Kind *Locked*, with Locked_Until: counted as shares until then; the tax due on withdrawal is shown), UK Growth Fund and UK Bonds Fund (Kind *Hold*, in GBP: counted in the capital as shares / bonds, never traded), Swiss Pension Capital and Swiss 3rd Pillar Capital (Kind *Pension (taxed)*: the Solothurn capital withdrawal tax is taken off), Swiss Cash. Pension capital after tax + cash = the **Swiss Portfolio**, which the plan splits into cash / bonds / gold / shares. The Pension page shows every step |
+| Start | **Start here**: the values at 31 Dec of Plan_Start_Year - Swiss Locked Account (Kind *Locked*, with Locked_Until: counted as shares until then; the tax due on withdrawal is shown), UK Growth Fund and UK Bonds Fund (Kind *Hold*, in GBP: a reserve for the very end - in the total capital and the verdict, but not in the buckets, the yearly buffer or the gold target, never traded), Swiss Pension Capital and Swiss 3rd Pillar Capital (Kind *Pension (taxed)*: the Solothurn capital withdrawal tax is taken off), Swiss Cash. Pension capital after tax + cash = the **Swiss Portfolio**, which the plan splits into cash / bonds / gold / shares. The Pension page shows every step |
 | Capital | **From the second year on**: one line per holding at each later 31 December: Pot (pick from the list), bucket = Cash / Bonds / Gold / Growth, and Value_CHF, or Currency + Value for GBP/EUR holdings (converted at the 31 Dec rate). Start-year lines are optional and, if present, used instead of the Start_Values |
 | Flows | Per year: income received (all pensions, in CHF); spending (leave blank to use the expense tracker); withdrawn from capital |
 | Sales | Every sale: date, pot, purchase date, proceeds, cost - for the 6-month, gains and turnover checks |
@@ -77,6 +77,20 @@ Pensions and Start sheets still work: Annual_Income is then the only income and 
 | Months | CH or GR for each month |
 | Budget | One line per category with the CHF budget for each month |
 | Actuals | What you spent: date, category (from the drop-down), and the amount in CHF, EUR or GBP |
+
+## The command pane
+
+The pane on the left of the dashboard runs the project's scripts, with the output at the bottom
+(one at a time; Stop ends a run). Commands marked *dev* / *prod* work on the data area shown at the
+top - for prod, unlock it with the password first. Freeze and Rebuild ask for a second click.
+
+- **Start & year end**: Freeze the start, Prepare the next year end (`year_state.py`)
+- **Workbook**: Upgrade the pension workbook (`upgrade_workbook.py`)
+- **Setup**: Create missing files, Rebuild the dev example (`make_example_data.py`), Set the prod
+  password (`set_prod_password.py` - Copy only: it asks for the password, so run it in PowerShell)
+
+Every command also has a Copy button to run it yourself in PowerShell from the project folder.
+Close the workbook in Excel before running a command that changes it.
 
 ## The start and each year end
 
@@ -125,8 +139,8 @@ used as it is.
   them up) is taxed with the Solothurn tariff for capital payouts incl. the federal tax (Settings
   Capital_Tax_Tariff = Married or Single). This is an estimate: for the exact figure use the tax office's
   calculator and enter the % in Capital_Tax_pct.
-- **Pots and buckets**: the bucket targets use all pots (the UK pots' bonds count in the bond buffer,
-  their shares in growth). Cash target = the next Cash_Years of planned withdrawals, bonds = the
+- **Pots and buckets**: the bucket targets use the plan's capital: the Swiss Portfolio and the locked
+  account. The UK funds (Hold) are a reserve for the very end: in the total capital, not in the buckets. Cash target = the next Cash_Years of planned withdrawals, bonds = the
   Bond_Years after. The refill only sells from *Managed* pots that are not locked in January; a locked
   pot joins in the first January after its Locked_Until date.
 - **Action plan** (Pension page): for January of the next year, the targets per bucket (all pots and
