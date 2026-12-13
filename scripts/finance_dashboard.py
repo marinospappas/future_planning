@@ -41,7 +41,10 @@ from common.sheets import SheetError, clean  # noqa: E402
 COOKIE = "ppt_session"
 SCRIPTS = Path(__file__).resolve().parent
 LAST_RUNS = ROOT / "config" / "last_runs.json"
-CHOICE = ROOT / "config" / "forecast_choice.json"      # {"dev": "Scenario 1 UK", "prod": ...}
+CHOICE = ROOT / "config" / "forecast_choice.json"
+# {"dev": {"choice": "Scenario 2 CH", "then": "Scenario 1 UK", "switch": "2031-12-31"}, "prod": ...}
+# choice: the scenario the plan follows; then (optional): the one it switches to after the date "switch"
+# (the last day of the first one). An older file with just a name per data area still works.
 
 
 def load_choice():
@@ -51,10 +54,29 @@ def load_choice():
         return {}
 
 
-def save_choice(env, name):
+def choice_of(env):
+    c = load_choice().get(env)
+    if isinstance(c, str):
+        c = {"choice": c}
+    c = c if isinstance(c, dict) else {}
+    return {"choice": c.get("choice"), "then": c.get("then"), "switch": c.get("switch")}
+
+
+def save_choice(env, name=None, then=False, switch=None):
+    """name: the scenario the plan follows (None = Settings). then=False leaves the switch as it is;
+    then=None removes it; then=<name> with switch=<YYYY-MM-DD> sets it."""
     c = load_choice()
-    if name:
-        c[env] = name
+    cur = choice_of(env)
+    if then is False:
+        cur["choice"] = name or None
+        if not name:
+            cur["then"] = cur["switch"] = None
+    else:
+        cur["then"], cur["switch"] = (then, switch) if then else (None, None)
+    if cur["then"] and cur["then"] == cur["choice"]:
+        cur["then"] = cur["switch"] = None
+    if cur["choice"]:
+        c[env] = {k: v for k, v in cur.items() if v}
     else:
         c.pop(env, None)
     CHOICE.parent.mkdir(parents=True, exist_ok=True)
@@ -186,6 +208,55 @@ def commands(env):
                                           "env": c[5], "confirm": c[6], "runnable": c[7]} for c in COMMANDS]}
 
 
+def _date(x):
+    try:
+        d = dt.date.fromisoformat(str(x)[:10])
+        return d if 2000 <= d.year <= 2100 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def plan_steps(sc, sc2=None, switch=None):
+    """The plan's spending a year (today's CHF): a scenario's Gross Income needed less its other income,
+    period by period. With sc2: sc up to and including the date `switch`, then sc2; the year of the
+    switch is shared by the days spent in each (none when the switch is on 31 December)."""
+    def steps(s):
+        return [(b["year"], b["gross_chf"] - b.get("other_income_chf", 0)) for b in s.get("by_period", [])]
+
+    def at(st, y):
+        v = st[0][1]
+        for yy, vv in st:
+            if yy <= y:
+                v = vv
+        return v
+
+    a = steps(sc)
+    if not a:
+        return []
+    if not sc2 or not switch:
+        return [list(x) for x in a]
+    b = steps(sc2)
+    if not b:
+        return [list(x) for x in a]
+    y = switch.year
+    share = ((switch - dt.date(y, 1, 1)).days + 1) / ((dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days)   # of year y in sc
+
+    def value(yr):
+        if yr < y:
+            return at(a, yr)
+        if yr > y:
+            return at(b, yr)
+        return at(a, yr) * share + at(b, yr) * (1 - share)
+    years = sorted({yy for yy, _ in a} | {yy for yy, _ in b} | {y, y + 1})
+    years = [yr for yr in years if yr >= a[0][0]]
+    out = []
+    for yr in years:
+        v = value(yr)
+        if not out or abs(out[-1][1] - v) > 0.5:
+            out.append([yr, v])
+    return out
+
+
 def build(env, year=None, overrides=None, settings=None):
     """Everything the page needs for one data area."""
     out = {"env": env, "root": str(ROOT), "pension": None, "expenses": None, "errors": {}}
@@ -226,15 +297,22 @@ def build(env, year=None, overrides=None, settings=None):
         out["errors"]["cost of living"] = f"{cost_file(env).name}: {e}"
         traceback.print_exc()
     # the scenario chosen on the forecast's pension page drives the plan's spending
-    cost, chosen = out.get("cost"), load_choice().get(env)
+    cost, ch = out.get("cost"), choice_of(env)
     names = [s["sheet"] for s in (cost or {}).get("scenarios", [])]
-    out["forecast"] = {"choice": chosen if chosen in names else None, "options": names}
-    if out["forecast"]["choice"] and out["pension"]:
+    chosen = ch["choice"] if ch["choice"] in names else None
+    sw = _date(ch["switch"])
+    then = ch["then"] if chosen and ch["then"] in names and ch["then"] != chosen and sw else None
+    out["forecast"] = {"choice": chosen, "then": then, "switch": sw.isoformat() if then else None,
+                       "switch_saved": ch["switch"], "then_saved": ch["then"], "options": names}
+    if chosen and out["pension"]:
         sc = next(s for s in cost["scenarios"] if s["sheet"] == chosen)
-        steps = [[b["year"], b["gross_chf"] - b.get("other_income_chf", 0)] for b in sc.get("by_period", [])]
+        sc2 = next(s for s in cost["scenarios"] if s["sheet"] == then) if then else None
+        steps = plan_steps(sc, sc2, sw)
         if steps:
             try:
                 src = chosen + (" less its other income" if sc.get("other_income_chf") else "")
+                if sc2:
+                    src += f" until {sw:%d.%m.%Y}, then {then}" + (" less its other income" if sc2.get("other_income_chf") else "")
                 out["pension"] = pm.load(pension_file(env), loaded, {"source": src, "steps": steps}, settings)
             except Exception as e:
                 out["errors"]["pension"] = f"with scenario {chosen}: {e}"
@@ -439,6 +517,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"ok": False, "error": "unknown data area"}, code=400)
             if env == "prod" and not auth.valid(self._token()):
                 return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
+            if "then" in body:                    # the switch to a second scenario on a date
+                then, sw = body.get("then"), _date(body.get("switch"))
+                if then and not sw:
+                    return self._send({"ok": False, "error": "Give the date of the switch."}, code=400)
+                save_choice(env, then=str(then)[:80] if then else None, switch=sw.isoformat() if then else None)
+                return self._send({"ok": True})
             save_choice(env, str(name)[:80] if name else None)
             return self._send({"ok": True})
         if self.path == "/api/cost/save":

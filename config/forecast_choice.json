@@ -1,4 +1,12 @@
 {
- "prod": "Scenario 1 UK",
- "dev": "Scenario 1 UK"
+ "dev": {
+  "choice": "Scenario 2 CH",
+  "then": "Scenario 1 UK",
+  "switch": "2031-12-31"
+ },
+ "prod": {
+  "choice": "Scenario 2 CH",
+  "then": "Scenario 1 UK",
+  "switch": "2031-06-30"
+ }
 }

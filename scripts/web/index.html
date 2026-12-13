@@ -183,7 +183,7 @@ function errors(d) {
 function previewNote() {
   const n = Object.keys(CE.edits).length, parts = [];
   if (n) parts.push(`${n} unsaved change${n > 1 ? 's' : ''} from the Expenses page <span class="link" data-go="expenses">(save or reset them there)</span>`);
-  if (CE.rr != null) parts.push(`a return on capital of ${CE.rr.toFixed(2)}% (not saved) <span class="link" data-go="pension">(save or reset it on the Pension page)</span>`);
+  if (CE.rr != null) parts.push(`a Growth return of ${CE.rr.toFixed(2)}% (not saved) <span class="link" data-go="pension">(save or reset it on the Pension page)</span>`);
   return `<div class="banner" style="background:#211C10;border-color:#5A4A1F;color:#F5D58A"><b>Preview:</b> these figures include ${parts.join(' and ')}.</div>`;
 }
 function envBanner() {
@@ -258,7 +258,7 @@ function pensionParts(d) {
     <div class="kpi"><div class="small">Required capital</div><div class="v">${chf(last.required)}</div></div>
     <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Left in ${p.end_year} (today's CHF)</div><div class="v">${chf(p.end_value_today)}</div><div class="small">if returns follow the plan</div></div></div>
-  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${spendText(p)} in today's CHF, minus the pensions · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
+  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${spendText(p)} in today's CHF, minus the pensions · Growth earns ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation), cash, bonds and gold ${st.Safe_Return_pct || 0}%</div>
     <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
     ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>`;
   const track = `${potsCard(p)}
@@ -524,8 +524,11 @@ function ceView(c) {                   // the scenarios with the unsaved amounts
       });
       return Object.assign({}, g, {items, chf: items.reduce((x, it) => x + it.chf, 0)});
     });
-    const sub = groups.reduce((x, g) => x + g.chf, 0), cont = sub * s.contingency_pct / 100;
-    return Object.assign({}, s, {groups, subtotal_chf: sub, contingency_chf: cont, expenses_chf: sub + cont, saved_chf: s.expenses_chf});
+    const ck = s.sheet + '|' + s.contingency_row, ced = s.contingency_row != null && ck in CE.edits;
+    const pct = ced ? CE.edits[ck] * 100 : (s.contingency_saved_pct != null ? s.contingency_saved_pct : s.contingency_pct);
+    const sub = groups.reduce((x, g) => x + g.chf, 0), cont = sub * pct / 100;
+    return Object.assign({}, s, {groups, subtotal_chf: sub, contingency_pct: pct, cont_key: s.contingency_row != null ? ck : null, cont_edited: ced,
+      cont_saved: s.contingency_saved_pct, contingency_chf: cont, expenses_chf: sub + cont, saved_chf: s.expenses_chf});
   });
 }
 function ceBar(c, V) {
@@ -541,6 +544,11 @@ function ceBar(c, V) {
   return `<div class="card" id="ceBar" style="position:sticky;top:var(--hdr,72px);z-index:15;border-color:#5A4A1F;background:#211C10;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <div style="flex:1;min-width:260px">${n ? `<b>${n} change${n > 1 ? 's' : ''} not saved yet</b> <span class="small">Net Income required ${diffs || 'unchanged'}</span>${plan}` : ''}${CE.err ? `<div style="color:var(--bad);margin-top:4px">${esc(CE.err)}</div>` : ''}</div>
     ${n ? `<button class="btn" id="ceDiscard" title="Undo all changes on screen: back to the amounts in the spreadsheet">Reset to spreadsheet values</button><button class="btn" id="ceSave" style="background:var(--blue);border-color:var(--blue)" ${CE.busy ? 'disabled' : ''}>${CE.busy ? 'Saving…' : 'Save to ' + esc(c.file)}</button>` : ''}</div>`;
+}
+const pctTxt = v => (Math.abs(v - Math.round(v)) < 1e-9 ? v.toFixed(0) : v.toFixed(1)) + '%';
+function contPm(s) {                   // Contingency with - / + (1 percentage point a click)
+  if (!s.cont_key) return 'Contingency ' + pctTxt(s.contingency_pct);
+  return `Contingency <span style="white-space:nowrap"><button class="pm" data-ce="${esc(s.cont_key)}" data-d="-1" title="−1%">−</button><span ${s.cont_edited ? `style="color:var(--warn);font-weight:700" title="saved: ${pctTxt(s.cont_saved)}"` : ''}>${pctTxt(s.contingency_pct)}</span><button class="pm" data-ce="${esc(s.cont_key)}" data-d="1" title="+1%">+</button></span>`;
 }
 function coItems(g) {
   const pm = it => `<span style="white-space:nowrap"><button class="pm" data-ce="${esc(it.key)}" data-d="-1" title="−${ceStep(it.amount)}">−</button><span ${it.edited ? `style="color:var(--warn);font-weight:700" title="saved: ${it.currency} ${n0(it.orig)}"` : ''}>${it.currency} ${n0(it.amount)}</span><button class="pm" data-ce="${esc(it.key)}" data-d="1" title="+${ceStep(it.amount)}">+</button></span>`;
@@ -565,18 +573,19 @@ function pFExpenses(d) {
   const S = ceView(c), best = Math.min(...S.map(s => s.expenses_chf)), vmax = Math.max(...S.map(s => s.expenses_chf));
   const rates = Object.entries(c.fx).filter(([k]) => k !== 'CHF').map(([k, v]) => `${k} ${v.toFixed(4)}`).join(' · ');
   const cards = S.map((s, i) => `<div class="card" style="cursor:pointer;display:flex;flex-direction:column;gap:10px;${Math.abs(s.expenses_chf - best) < 1 ? 'border-color:#2F6B55' : ''}" data-co-go="${i}" title="Show the detail">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(s.sheet)}</b>${Math.abs(s.expenses_chf - best) < 1 ? '<span class="tag t-ok">lowest</span>' : `<span class="small">+${n0(s.expenses_chf - best)}</span>`}</div>
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:22px">${esc(s.sheet)}</b>${Math.abs(s.expenses_chf - best) < 1 ? '<span class="tag t-ok">lowest</span>' : `<span class="small">+${n0(s.expenses_chf - best)}</span>`}</div>
       <div class="small" style="min-height:32px">${esc(coShort(s.title))}</div>
-      <div><b>Net Income required</b><div class="mono" style="font-size:28px;font-weight:700">CHF ${n0(s.expenses_chf)}</div><span class="small">a year · CHF ${n0(s.expenses_chf / 12)} a month</span></div>
+      <div><b>Net Income required</b><div class="mono" style="font-size:28px;font-weight:700">CHF ${n0(s.expenses_chf)}</div><span class="small">${(() => { const k = {uk: 'GBP', gr: 'EUR'}[s.where], r = k && c.fx[k];
+        return r ? `a year · <b>${k} ${n0(s.expenses_chf / r)}</b> a year · ${k} ${n0(s.expenses_chf / r / 12)} a month` : `a year · CHF ${n0(s.expenses_chf / 12)} a month`; })()}</span></div>
       <div class="bar" style="height:10px"><div style="width:${s.expenses_chf / vmax * 100}%;height:100%;background:#5B8DEF"></div></div>
       <table><tbody>${s.groups.map(g => `<tr><td class="l">${esc(g.name.split(' – ')[0])}<span class="small">${g.name.includes(' – ') ? ' · ' + esc(g.name.split(' – ')[1]) : ''}</span></td><td>${n0(g.chf)}</td></tr>`).join('')}
-        <tr><td class="l">Contingency ${s.contingency_pct.toFixed(0)}%</td><td>${n0(s.contingency_chf)}</td></tr></tbody></table>
+        <tr><td class="l">${contPm(s)}</td><td>${n0(s.contingency_chf)}</td></tr></tbody></table>
       ${(s.income || []).length ? `<div class="small" style="border-top:1px solid var(--line2);padding-top:6px">Other income (not an expense, counted on the Pension page): ${s.income.map(o => `${esc(o.item)} ${o.currency} ${n0(o.amount * o.times)}`).join(', ')}</div>` : ''}</div>`).join('');
   const detail = S.map((s, i) => {
     const groups = s.groups.map((g, k) => coDet(`co-${i}-g-${k}`, `${esc(g.name)} <span class="mono" style="float:right">${n0(g.chf)}</span>`, coItems(g))).join('');
     return coDet(`co-s-${i}`, `<b>${esc(s.sheet)}</b> · ${esc(coShort(s.title))} <span style="float:right">Net Income required <b class="mono">CHF ${n0(s.expenses_chf)}</b></span>`,
       `<div class="small" style="margin-bottom:6px">${s.inputs.map(x => `${esc(x.label)}: <b>${x.value}</b>`).join(' · ')}${s.added || s.changed ? ` · ${s.added} added, ${s.changed} changed by the review` : ''}</div>${groups}
-       <table style="margin-top:6px"><tbody><tr><td class="l">Subtotal</td><td>${n0(s.subtotal_chf)}</td></tr><tr><td class="l">Contingency ${s.contingency_pct.toFixed(0)}%</td><td>${n0(s.contingency_chf)}</td></tr>
+       <table style="margin-top:6px"><tbody><tr><td class="l">Subtotal</td><td>${n0(s.subtotal_chf)}</td></tr><tr><td class="l">${contPm(s)}</td><td>${n0(s.contingency_chf)}</td></tr>
        <tr><td class="l"><b>Net Income required</b></td><td><b>${n0(s.expenses_chf)}</b></td></tr></tbody></table>`, 'co-top');
   }).join('');
   return `${head}
@@ -584,6 +593,17 @@ function pFExpenses(d) {
   ${ceBar(c, S)}
   <div class="g3">${cards}</div>
   <div class="card" style="display:flex;flex-direction:column;gap:8px"><h2>Detail</h2><div class="sub">Open a scenario, then a group. Adjust an amount with − and + (steps of 10, or 100 from 1,000 up); the totals follow at once. <b>Reset to spreadsheet values</b> undoes them; <b>Save</b> writes them into ${esc(c.file)} (the previous version is kept as "${esc(c.file.replace('.xlsx', ''))}.before_last_save.xlsx"). The Pension page's taxes update after saving.</div>${detail}</div>`;
+}
+const ddmm = iso => iso ? iso.slice(0, 10).split('-').reverse().join('.') : '';
+const dayAfter = iso => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+function fcSwitch(d) {                // follow the chosen scenario until a date, then a second one
+  const F = d.forecast || {}; if (!F.choice) return '';
+  const others = (F.options || []).filter(n => n !== F.choice), then = F.then || '', date = F.switch || F.switch_saved || '';
+  return `<div id="fcSwitchBox" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line2);padding-top:10px">
+    <span>Follow <b>${esc(F.choice)}</b> until</span><input type="date" id="fcDate" value="${esc(date)}" style="background:var(--panel2,#0F1629);color:inherit;border:1px solid var(--line2);border-radius:6px;padding:4px 6px">
+    <span>then switch to</span><select id="fcThen" style="background:var(--panel2,#0F1629);color:inherit;border:1px solid var(--line2);border-radius:6px;padding:4px 6px"><option value="">— no switch —</option>${others.map(n => `<option ${n === then ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <button class="btn" id="fcSwitchSave">Save</button>
+    <span class="small">${F.then ? `Now: ${esc(F.choice)} until ${ddmm(F.switch)}, then ${esc(F.then)} (the year of the switch is shared by the days in each).` : 'No switch: the plan follows one scenario to the end.'}</span></div>`;
 }
 function fcPicker(d) {
   const F = d.forecast || {}, opts = F.options || [];
@@ -595,26 +615,30 @@ function fcTable(d, pickable) {
   const P = c.periods, hasO = c.scenarios.some(s => s.other_income_chf);
   return `<div class="scroll"><table><thead><tr><th class="l" rowspan="2">Scenario</th><th rowspan="2">Net Income<br>required</th>${hasO ? '<th rowspan="2">Other<br>income</th>' : ''}${P.map(p => `<th colspan="2" style="text-align:center">${esc(p.label)}</th>`).join('')}<th rowspan="2"></th></tr>
     <tr>${P.map(() => '<th>Taxes</th><th>Gross Income needed</th>').join('')}</tr></thead><tbody>
-    ${c.scenarios.map(s => `<tr style="${F.choice === s.sheet ? 'background:#16203F' : ''}"><td class="l" title="${esc(coShort(s.title))}"><b>${esc(s.sheet)}</b></td><td>${n0(s.expenses_chf)}</td>${hasO ? `<td>${s.other_income_chf ? n0(s.other_income_chf) : '–'}</td>` : ''}
+    ${c.scenarios.map(s => `<tr style="${F.choice === s.sheet || F.then === s.sheet ? 'background:#16203F' : ''}"><td class="l" title="${esc(coShort(s.title))}"><b>${esc(s.sheet)}</b></td><td>${n0(s.expenses_chf)}</td>${hasO ? `<td>${s.other_income_chf ? n0(s.other_income_chf) : '–'}</td>` : ''}
       ${s.by_period.map(b => `<td>${n0(b.tax.total_chf)}</td><td><b>${n0(b.gross_chf)}</b></td>`).join('')}
-      <td>${F.choice === s.sheet ? '<span class="tag t-ok">used in the plan</span>' : pickable ? `<button class="btn" data-fc-pick="${esc(s.sheet)}">Use</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+      <td>${F.choice === s.sheet ? `<span class="tag t-ok">used in the plan${F.then ? ' until ' + ddmm(F.switch) : ''}</span>` : F.then === s.sheet ? `<span class="tag t-ok">used from ${ddmm(dayAfter(F.switch))}</span>` : pickable ? `<button class="btn" data-fc-pick="${esc(s.sheet)}">Use</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pFPension(d) {
   const x = pensionParts(d), c = d.cost, F = d.forecast || {};
   if (!x) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';
   const p = x.p, i = c && c.found ? c.scenarios.findIndex(s => s.sheet === F.choice) : -1, s = i >= 0 ? c.scenarios[i] : null;
+  const j = c && c.found && F.then ? c.scenarios.findIndex(q => q.sheet === F.then) : -1;
+  const steps = (s, i) => s.by_period.map(b => coDet(`fp-${i}-${b.year}`, `${esc(b.label)}: Net Income required ${n0(s.expenses_chf)} + taxes ${n0(b.tax.total_chf)} = <b>Gross Income needed CHF ${n0(b.gross_chf)}</b><span class="small" style="float:right">pensions ${n0(b.pensions_chf)}${b.other_income_chf ? ' · other income ' + n0(b.other_income_chf) : ''} · from capital ${n0(b.from_capital_chf)}</span>`,
+      coTax(b.tax, `${i}-${b.year}`) + coDet(`fp-${i}-${b.year}-pen`, `Pensions paid <span class="mono" style="float:right">CHF ${n0(b.pensions_chf)}</span>`,
+        `<table style="max-width:560px"><tbody>${b.pensions.map(q => `<tr><td class="l">${esc(q.name)}</td><td>${n0(q.chf)}</td></tr>`).join('') || '<tr><td class="l small">none</td></tr>'}</tbody></table>`))).join('')
+    + coDet(`fp-${i}-params`, 'Parameters used', fcParams(c, s));
   let sel = '';
   if (s) {
-    sel = s.by_period.map(b => coDet(`fp-${i}-${b.year}`, `${esc(b.label)}: Net Income required ${n0(s.expenses_chf)} + taxes ${n0(b.tax.total_chf)} = <b>Gross Income needed CHF ${n0(b.gross_chf)}</b><span class="small" style="float:right">pensions ${n0(b.pensions_chf)}${b.other_income_chf ? ' · other income ' + n0(b.other_income_chf) : ''} · from capital ${n0(b.from_capital_chf)}</span>`,
-      coTax(b.tax, `${i}-${b.year}`) + coDet(`fp-${i}-${b.year}-pen`, `Pensions paid <span class="mono" style="float:right">CHF ${n0(b.pensions_chf)}</span>`,
-        `<table style="max-width:560px"><tbody>${b.pensions.map(q => `<tr><td class="l">${esc(q.name)}</td><td>${n0(q.chf)}</td></tr>`).join('') || '<tr><td class="l small">none</td></tr>'}</tbody></table>`))).join('');
+    const until = j >= 0 ? ` <span class="small">(until ${ddmm(F.switch)})</span>` : '';
+    sel = `<div><b style="font-size:14px">${esc(s.sheet)}${until}: taxes, step by step</b>${steps(s, i)}</div>`;
+    if (j >= 0) sel += `<div><b style="font-size:14px">${esc(c.scenarios[j].sheet)} <span class="small">(from ${ddmm(dayAfter(F.switch))})</span>: taxes, step by step</b>${steps(c.scenarios[j], j)}</div>`;
   }
-  const params = s ? coDet(`fp-${i}-params`, 'Parameters used', fcParams(c, s)) : '';
   const cap = c && c.capital ? `Taxes use your pensions and the capital at the end of ${c.capital.from_year || p.latest_year}: Swiss Portfolio ${chf(c.capital.managed)} + UK funds ${chf(c.capital.reserve)}, paying ${c.settings.Investment_Income_pct}% a year (Locked Account ${chf(c.capital.locked)} not taxed until paid out). Your choices: 'Tax settings' sheet of ${esc(c.file)}.` : '';
   return `${envBanner()}${errors(d)}
   <div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><h2>Which way of living is the plan based on?</h2>
     <div class="sub">The plan spends the chosen scenario's <b>Gross Income needed</b> = Net Income required (Expenses page) + the taxes of that way of living. Now: <b>${spendText(p)}</b>.</div></div>${fcPicker(d)}</div>
-    ${fcTable(d, true)}${sel ? `<div><b style="font-size:14px">${esc(s.sheet)}: taxes, step by step</b>${sel}${params}</div>` : (F.options && F.options.length ? '<div class="small">No scenario chosen: the plan uses Settings → Annual_Spending_Plan.</div>' : '')}
+    ${fcTable(d, true)}${fcSwitch(d)}${sel ? sel : (F.options && F.options.length ? '<div class="small">No scenario chosen: the plan uses Settings → Annual_Spending_Plan.</div>' : '')}
     <div class="small">${cap}</div></div>
   ${rrCard(d)}
   ${x.head}${x.start}${x.pensions}
@@ -629,8 +653,8 @@ function rrCard(d) {                  // return on capital with + / - (tried as 
     ? `<div style="margin-top:6px">${Object.keys(CE.edits).length ? 'With your unsaved expense changes too: ' : ''}<b style="color:${b.status.on_track ? 'var(--ok)' : 'var(--bad)'}">${b.status.on_track ? 'the capital lasts' : 'the capital does not last'}</b> · capital lasts ${yrs(lastOf(a))} → <b>${yrs(lastOf(b))}</b> years · ${b.status.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(a.status.surplus))} → <b>${chf(Math.abs(b.status.surplus))}</b></div>`
     : `<div class="small" style="margin-top:6px">Working out the effect on the plan…</div>`;
   const btn = dd => `<button class="pm" data-rr="${dd}" title="${dd > 0 ? '+' : '−'}${RR_STEP.toFixed(2)}%">${dd > 0 ? '+' : '−'}</button>`;
-  return `<div class="card" id="rrCard"${CE.rr != null ? ' style="border-color:#5A4A1F;background:#211C10"' : ''}><h2>Return on capital</h2>
-    <div class="sub">Expected return after inflation and fund costs, one rate for the whole capital · Real_Return_pct in the Settings sheet of the pension plan</div>
+  return `<div class="card" id="rrCard"${CE.rr != null ? ' style="border-color:#5A4A1F;background:#211C10"' : ''}><h2>Return on the Growth capital</h2>
+    <div class="sub">Expected return of the holdings marked Growth, after inflation and fund costs · only Growth earns it: cash, bonds and gold earn ${sp.settings.Safe_Return_pct || 0}% (Safe_Return_pct, blank = 0). Each year cash + bonds are topped up from Growth to ${sp.settings.Cash_Years + sp.settings.Bond_Years} years of withdrawals and the withdrawal is paid from them. Real_Return_pct in the Settings sheet of the pension plan.</div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px">
       <span style="white-space:nowrap;font-size:18px">${btn(-1)}<b ${CE.rr != null ? 'style="color:var(--warn)"' : ''}>${v.toFixed(2)}%</b> real${btn(1)}</span>
       <span class="small">= ${nom.toFixed(2)}% a year with ${infl}% inflation${CE.rr != null ? ` · saved: ${saved}%` : ''}</span>
@@ -670,10 +694,10 @@ function pFOverview(d) {
   Object.keys(d.errors || {}).forEach(k => todo.push(`Problem with ${k}: see the message at the top.`));
   return `${envBanner()}${errors(d)}
   <div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
-    <div class="big">${sc ? esc(sc.sheet) + ': ' : ''}${s.on_track ? 'the capital lasts' : 'the capital does not last'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus || 0))}</div>
-    <div class="sub">${sc ? esc(coShort(sc.title)) + '. ' : 'Spending from the Settings. '}Plan to ${p.end_year}, capital at the end of ${s.year} against what is required.</div></div></div>
+    <div class="big">${sc ? esc(sc.sheet) + (F.then ? ' → ' + esc(F.then) : '') + ': ' : ''}${s.on_track ? 'the capital lasts' : 'the capital does not last'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus || 0))}</div>
+    <div class="sub">${sc ? esc(coShort(sc.title)) + (F.then ? ` until ${ddmm(F.switch)}, then ${esc(F.then)}` : '') + '. ' : 'Spending from the Settings. '}Plan to ${p.end_year}, capital at the end of ${s.year} against what is required.</div></div></div>
   <div class="g4">
-    <div class="kpi"><div class="small">Gross Income needed a year${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${chf(gross)}</div>${sc && sc.by_period.length > 1 ? `<div class="small">${sc.by_period.slice(1).map(b => esc(b.label) + ': ' + chf(b.gross_chf)).join(' · ')}</div>` : ''}</div>
+    <div class="kpi"><div class="small">Gross Income needed a year${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${chf(gross)}</div>${F.then ? `<div class="small">${esc(sc.sheet)} until ${ddmm(F.switch)} · plan: ${spendText(p)}</div>` : sc && sc.by_period.length > 1 ? `<div class="small">${sc.by_period.slice(1).map(b => esc(b.label) + ': ' + chf(b.gross_chf)).join(' · ')}</div>` : ''}</div>
     <div class="kpi"><div class="small">Covered by pensions${b0 && b0.other_income_chf ? ' + other income' : ''}${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${pens == null ? '–' : chf(pens + (b0.other_income_chf || 0))}</div>${pens == null ? '' : `<div class="small">from capital ${chf(b0.from_capital_chf)}</div>`}</div>
     <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Spending the capital supports</div><div class="v">${last.sustainable_spend_today ? chf(last.sustainable_spend_today) : '–'}</div><div class="small">a year, today's CHF, with the pensions</div></div></div>
@@ -949,7 +973,16 @@ document.addEventListener('click', async e => {
   if (t.dataset.run) return runCmd(t.dataset.run);
   if (t.dataset.ce) {
     const c = S.data.cost, [sh, row] = t.dataset.ce.split('|'), sc = c.scenarios.find(x => x.sheet === sh);
-    const it = sc && sc.groups.flatMap(g => g.items).find(x => String(x.row) === row); if (!it) return;
+    const it = sc && sc.groups.flatMap(g => g.items).find(x => String(x.row) === row);
+    if (!it && sc && String(sc.contingency_row) === row) {          // the contingency %: 1 percentage point a click, 0–50%
+      const saved = sc.contingency_saved_pct / 100, cur = t.dataset.ce in CE.edits ? CE.edits[t.dataset.ce] : saved;
+      const v = Math.min(0.5, Math.max(0, Math.round((cur + (+t.dataset.d) * 0.01) * 100) / 100));
+      if (Math.abs(v - saved) < 1e-9) delete CE.edits[t.dataset.ce]; else CE.edits[t.dataset.ce] = v;
+      CE.env = S.env; S.preview = null; askPreview();
+      CE.err = ''; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
+      CE.last = pmSel(t); keepAt(CE.last, render); return;
+    }
+    if (!it) return;
     const cur = t.dataset.ce in CE.edits ? CE.edits[t.dataset.ce] : it.amount, d = +t.dataset.d, step = ceStep(d < 0 ? Math.max(cur - 1, 0) : cur);
     const v = Math.max(0, Math.round((cur + d * step) / step) * step);
     if (Math.abs(v - it.amount) < 1e-9) delete CE.edits[t.dataset.ce]; else CE.edits[t.dataset.ce] = v;
@@ -992,6 +1025,12 @@ document.addEventListener('click', async e => {
   if (t.id === 'dmin') { const d = document.getElementById('drawer'); d.classList.toggle('min'); t.textContent = d.classList.contains('min') ? 'Show output' : 'Hide output'; return; }
   if (t.id === 'dclose') { document.getElementById('drawer').classList.remove('show'); return; }
   if (t.id === 'dshow') { const d = document.getElementById('drawer'); d.classList.add('show'); d.classList.remove('min'); P.since = 0; return; }
+  if (t.id === 'fcSwitchSave') {
+    const then = document.getElementById('fcThen').value, sw = document.getElementById('fcDate').value;
+    if (then && !sw) { alert('Choose the date of the switch.'); return; }
+    const r = await api('/api/forecast', {env: S.env, then: then || null, switch: sw || null}); if (r.j && r.j.ok === false) { alert(r.j.error); return; }
+    const y = window.scrollY; await load(); window.scrollTo(0, y); return;
+  }
   if (t.dataset.fcPick != null) { const r = await api('/api/forecast', {env: S.env, scenario: t.dataset.fcPick || null}); if (r.j && r.j.ok === false) { alert(r.j.error); return; } load(); return; }
   if (t.dataset.mode) { S.mode = t.dataset.mode; history.replaceState(null, '', '#' + S.mode + '/' + S.tab); navOn(); render(); scrollTo(0, 0); return; }
   if (t.dataset.tab || t.dataset.go) { S.tab = t.dataset.tab || t.dataset.go; history.replaceState(null, '', '#' + S.mode + '/' + S.tab); navOn(); render(); scrollTo(0, 0); }

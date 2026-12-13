@@ -8,7 +8,10 @@ Input: data/<env>/pension/pension_plan.xlsx with these sheets
               Annual_Spending_Plan planned spending per year incl. taxes, in today's francs
               Annual_Income        other regular income per year in today's francs (on top of the
                                    Pensions sheet; usually 0)
-              Real_Return_pct      expected return after inflation and fund costs (e.g. 2.5)
+              Real_Return_pct      expected return of the GROWTH bucket after inflation and fund costs
+                                   (e.g. 4); only the Growth holdings earn it
+              Safe_Return_pct      optional: return a year of cash, bonds and gold before inflation
+                                   (blank = 0: they earn nothing)
               Inflation_pct        expected inflation (e.g. 1)
               Plan_EUR_CHF, Plan_GBP_CHF  exchange rates for the pensions in the plan; blank = the
                                    12-month average from the markets project's rates file
@@ -52,7 +55,7 @@ from common import fx
 from common.sheets import SheetError, blank, num, read_settings, read_sheet, to_date
 
 BUCKETS = ("Cash", "Bonds", "Gold", "Growth")
-DEFAULTS = {"Horizon_Years": 30, "Annual_Income": 0, "Annual_Spending_Plan": 0, "Real_Return_pct": 2.5,
+DEFAULTS = {"Horizon_Years": 30, "Annual_Income": 0, "Annual_Spending_Plan": 0, "Real_Return_pct": 2.5, "Safe_Return_pct": 0,
             "Inflation_pct": 1, "Cash_Years": 2, "Bond_Years": 5, "Safety_Floor_Years": 3,
             "Gold_pct": 0, "Gold_Band_pct": 20,
             "Net_Taxable_Income": 0, "Gains_Limit_pct": 50, "Min_Holding_Months": 6, "Turnover_Multiple": 5}
@@ -295,7 +298,9 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     start, horizon = s["Plan_Start_Year"], int(s["Horizon_Years"])
     end = start + horizon
     infl, real = s["Inflation_pct"] / 100, s["Real_Return_pct"] / 100
-    nom = (1 + real) * (1 + infl) - 1
+    nom = (1 + real) * (1 + infl) - 1          # the Growth bucket's return a year (with inflation)
+    safe_r = s["Safe_Return_pct"] / 100        # cash, bonds and gold (0 unless set)
+    safe_years = s["Cash_Years"] + s["Bond_Years"]
     plan_fx, plan_fx_src = _plan_fx(s)
     pensions = _pensions(path, s, plan_fx)
 
@@ -325,26 +330,84 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     def planned_w(y):                         # planned withdrawal in year y, in that year's francs
         return w_raw(y) if start < y <= end else 0.0
 
-    def required(y):                          # capital needed at the end of year y
-        return sum(planned_w(y + k) / (1 + nom) ** (k - 1) for k in range(1, end - y + 1))
+    # How the capital runs down: only the Growth holdings earn the return. Each year (January) the safe part
+    # (cash, bonds, gold) is topped up from Growth to Cash_Years + Bond_Years of the coming withdrawals, the
+    # year's withdrawal is paid from the safe part (from Growth once that is empty), then Growth earns its
+    # return and the safe part Safe_Return_pct (0 unless set).
+    def run(growth, safe, y, wfun, years):
+        """Year-end totals after y; and how many years the money lasted (with a fraction for the last)."""
+        path = []
+        for n in range(years):
+            t = y + n + 1
+            want, left, k = 0.0, safe_years, 0
+            while left > 0:
+                part = min(1.0, left)
+                want += max(wfun(t + k), 0) * part
+                left -= part
+                k += 1
+            if safe < want and growth > 0:
+                mv = min(want - safe, growth)
+                growth, safe = growth - mv, safe + mv
+            w, tot = wfun(t), growth + safe
+            if w > tot:
+                return path, n + (max(tot, 0) / w if w > 0 else 0)
+            take = min(w, safe) if w > 0 else w
+            safe, growth = safe - take, growth - (w - take)
+            growth, safe = growth * (1 + nom), safe * (1 + safe_r)
+            path.append(growth + safe)
+        return path, float(years)
 
-    def sustainable_spend(capital, y):        # yearly spending (today's francs) the capital supports to the end
+    def split(total, y):                      # the standard mix: the safe part at its target, the rest Growth
+        want, left, k = 0.0, safe_years, 1
+        while left > 0:
+            part = min(1.0, left)
+            want += max(planned_w(y + k), 0) * part
+            left -= part
+            k += 1
+        safe = min(total, want)
+        return total - safe, safe
+
+    def _search(ok, hi):                      # the smallest value for which ok() is true (ok rises with it)
+        lo = 0.0
+        while not ok(hi):
+            hi *= 2
+            if hi > 1e12:
+                return hi
+        for _ in range(50):
+            mid = (lo + hi) / 2
+            lo, hi = (lo, mid) if ok(mid) else (mid, hi)
+            if hi - lo < 1:
+                break
+        return hi
+
+    def required(y):                          # capital needed at the end of year y (standard mix)
+        n = end - y
+        if n <= 0 or not any(planned_w(y + k) > 0 for k in range(1, n + 1)):
+            return 0.0
+        return _search(lambda c: run(*split(c, y), y, planned_w, n)[1] >= n - 1e-9,
+                       sum(max(planned_w(y + k), 0) for k in range(1, n + 1)) or 1.0)
+
+    def sustainable_spend(capital, y, growth=None):   # yearly spending (today's francs) the capital supports to the end
         n = end - y
         if n <= 0:
             return None
-        a = sum((1 + infl) ** (y + k - start) / (1 + nom) ** (k - 1) for k in range(1, n + 1))
-        b = sum(income(y + k) / (1 + nom) ** (k - 1) for k in range(1, n + 1))
-        return (capital + b) / a
+        g, sf = (growth, capital - growth) if growth is not None else split(capital, y)
+        ok = lambda x: run(g, sf, y, lambda t: x * (1 + infl) ** (t - start) - income(t), n)[1] >= n - 1e-9
+        if not ok(0):
+            return 0.0
+        lo, hi = 0.0, max(capital / n, 1.0) * 2   # the largest spending that still lasts to the end
+        while ok(hi) and hi < 1e12:
+            lo, hi = hi, hi * 2
+        for _ in range(50):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+            if hi - lo < 1:
+                break
+        return lo
 
-    def lasts(capital, y, limit=60):          # years the capital lasts at the planned spending
-        c, n = capital, 0
-        while n < limit:
-            w = w_raw(y + n + 1)
-            if c < w:
-                return n + (c / w if w > 0 else 0)
-            c = (c - w) * (1 + nom)
-            n += 1
-        return limit
+    def lasts(capital, y, limit=60, growth=None):   # years the capital lasts at the planned spending
+        g, sf = (growth, capital - growth) if growth is not None else split(capital, y)
+        return run(g, sf, y, w_raw, limit)[1]
 
     def span(y0, years):                      # planned withdrawals of the next `years` years after y0
         tot, k = 0.0, 1
@@ -409,6 +472,7 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     elif any(p_["start_value"] for p_ in pots.values()):
         initial = {"ignored": True}               # the Capital sheet's start-year lines win
     actual = {y: sum(h["value"] for h in hs) for y, hs in holdings.items()}
+    growth_of = {y: sum(h["value"] for h in hs if h["bucket"] == "Growth") for y, hs in holdings.items()}
     latest = max(y for y in holdings if y <= end)
 
     # ------------------------------------------------------------- flows (with the expense link)
@@ -441,20 +505,19 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
         req = required(y)
         a = actual[y]
         nxt = planned_w(y + 1)
-        ss = sustainable_spend(a, y)
+        ss = sustainable_spend(a, y, growth_of[y])
         sus = ss * (1 + infl) ** (y + 1 - start) - income(y + 1) if ss is not None else a
         years.append({"year": y, "capital": a, "required": req, "surplus": a - req, "on_track": a >= req - 0.5,
                       "planned_next": nxt, "sustainable_next": sus, "adjust_next": sus - nxt,
                       "sustainable_spend_today": ss,
-                      "lasts_years": lasts(a, y), "remaining_years": end - y,
+                      "lasts_years": lasts(a, y, growth=growth_of[y]), "remaining_years": end - y,
                       "withdrawn": flows.get(y, {}).get("withdrawn"), "planned_withdrawal": planned_w(y)})
 
     # ------------------------------------------------------------- paths for the charts
     plan_path, req_path, proj_path, cash_plan = [], [], [], []
-    p = actual[start]
+    pp = run(growth_of[start], actual[start] - growth_of[start], start, planned_w, end - start)[0]
     for y in range(start, end + 1):
-        if y > start:
-            p = (p - planned_w(y)) * (1 + nom)
+        p = actual[start] if y == start else (pp[y - start - 1] if y - start - 1 < len(pp) else 0)
         plan_path.append({"year": y, "value": max(p, 0)})
         req_path.append({"year": y, "value": required(y)})
         if y > start:
@@ -462,10 +525,9 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
                    for pn in pensions}
             cash_plan.append({"year": y, "spending": spending(y), "income": income(y), "withdrawal": planned_w(y),
                               "by_pension": per})
-    c = actual[latest]
+    cp = run(growth_of[latest], actual[latest] - growth_of[latest], latest, planned_w, end - latest)[0]
     for y in range(latest, end + 1):
-        if y > latest:
-            c = (c - planned_w(y)) * (1 + nom)
+        c = actual[latest] if y == latest else (cp[y - latest - 1] if y - latest - 1 < len(cp) else 0)
         proj_path.append({"year": y, "value": max(c, 0)})
     end_today = proj_path[-1]["value"] / (1 + infl) ** (end - start)
 

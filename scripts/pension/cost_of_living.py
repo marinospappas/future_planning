@@ -71,7 +71,7 @@ def _scenarios(wb, wbv, path, overrides=None):
         wv = wbv[ws.title]
         where = WHERE.get(ws.title.split()[-1].upper())
         title = str(ws["A1"].value or ws.title).strip()
-        inputs, hdr, cont = {}, None, 0.0
+        inputs, hdr, cont, cont_row, cont_saved = {}, None, 0.0, None, 0.0
         for r in range(2, ws.max_row + 1):
             a = ws.cell(r, 1).value
             if isinstance(a, str) and a.strip() == "Item":
@@ -81,10 +81,11 @@ def _scenarios(wb, wbv, path, overrides=None):
             if isinstance(a, str) and isinstance(d, (int, float)):
                 inputs[f"$D${r}"] = d
                 if a.lower().startswith("contingency"):
-                    cont = float(d)
+                    cont_row, cont_saved = r, float(d)
+                    cont = float(overrides.get((ws.title, r), d))   # unsaved % from the screen (preview)
         if hdr is None:
             raise SheetError(f"{path.name}, {ws.title}: no row with 'Item' in column A (the table's header).")
-        weeks = {k: v for k, v in inputs.items() if v != cont}
+        weeks = {k: v for k, v in inputs.items() if k != f"$D${cont_row}"}
         labels = {f"$D${r}": str(ws.cell(r, 1).value).strip() for r in range(2, hdr)}
         groups, group = [], None
         for r in range(hdr + 1, ws.max_row + 1):
@@ -135,6 +136,7 @@ def _scenarios(wb, wbv, path, overrides=None):
                 income.append({"item": a, "currency": str(c).strip().upper(), "amount": num(d, 0),
                                "times": num(wv.cell(r, 6).value, 1) or 1, "note": str(ws.cell(r, 10).value or "").strip()})
         out.append({"sheet": ws.title, "title": title, "where": where, "contingency_pct": cont * 100,
+                    "contingency_row": cont_row, "contingency_saved_pct": cont_saved * 100,
                     "inputs": [{"label": labels.get(k, k), "value": v} for k, v in weeks.items()], "groups": groups,
                     "income": income})
     if not out:
@@ -401,6 +403,12 @@ def save_amounts(path, changes):
         if not isinstance(amount, (int, float)) or not math.isfinite(amount) or not 0 <= amount <= 10_000_000:
             raise ValueError(f"{sheet} row {row}: bad amount {amount!r}")
         ws = wb[sheet]
+        if str(ws.cell(row, 1).value or "").strip().lower().startswith("contingency") and ws.cell(row, 3).value is None \
+                and isinstance(ws.cell(row, 4).value, (int, float)):           # the contingency % (stored as a fraction)
+            if not 0 <= amount <= 1:
+                raise ValueError(f"{sheet}: contingency must be between 0% and 100%")
+            todo.append((ws, row, round(float(amount), 4)))
+            continue
         if str(ws.cell(row, 3).value or "").strip().upper() not in ("CHF", "EUR", "GBP") or \
                 not (ws.cell(row, 4).value is None or isinstance(ws.cell(row, 4).value, (int, float))):
             raise ValueError(f"{sheet} row {row} is not an expense line (the sheet may have changed: reload)")
