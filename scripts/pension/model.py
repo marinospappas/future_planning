@@ -44,6 +44,7 @@ withdrawals (spending minus the pensions of each year) for the remaining years, 
 return. Above = on track (surplus), below = not on track (deficit), with the spending that would be
 sustainable from now on.
 """
+from pathlib import Path
 import datetime as dt
 from collections import defaultdict
 
@@ -70,6 +71,74 @@ CAPITAL_TAX = {  # marginal brackets (width CHF, rate %); from 750'000 the tax i
                (25000, 9.0), (150000, 9.5), (450000, 8.9)],
 }
 MAIN_POT = "(no pot given)"
+EDITABLE_SETTINGS = {"Real_Return_pct": (-5.0, 15.0)}   # can be changed with + / - on the dashboard (allowed range)
+
+
+def save_setting(path, name, value):
+    """Write one Settings value into the workbook (the + / - buttons' Save). Only that one cell is
+    changed, directly in the file: every other cell, formula and stored result stays exactly as it
+    was (saving the whole workbook with openpyxl would drop the stored results of all formulas).
+    Keeps a copy of the file as it was: <name>.before_last_save.xlsx."""
+    import html, re, shutil, tempfile, zipfile
+    if name not in EDITABLE_SETTINGS:
+        raise ValueError(f"{name} cannot be changed from the dashboard")
+    lo, hi = EDITABLE_SETTINGS[name]
+    value = float(value)
+    if not lo <= value <= hi:
+        raise ValueError(f"{name} must be between {lo} and {hi}")
+    path = Path(path)
+    with zipfile.ZipFile(path) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+        infos = {i.filename: i for i in z.infolist()}
+    wb = files["xl/workbook.xml"].decode("utf-8")
+    m = re.search(r'<sheet\b[^>]*\bname="Settings"[^>]*/>', wb)
+    if not m:
+        raise ValueError(f"{path.name} has no Settings sheet")
+    rid = re.search(r'\br:id="([^"]+)"', m.group(0)) or re.search(r'\bid="([^"]+)"', m.group(0))
+    rels = files["xl/_rels/workbook.xml.rels"].decode("utf-8")
+    t = re.search(r'<Relationship\b[^>]*\bId="%s"[^>]*>' % re.escape(rid.group(1)), rels)
+    target = re.search(r'\bTarget="([^"]+)"', t.group(0)).group(1).lstrip("/")
+    sheet = target if target.startswith("xl/") else "xl/" + target
+    shared = []
+    if "xl/sharedStrings.xml" in files:
+        for si in re.findall(r"<si>(.*?)</si>", files["xl/sharedStrings.xml"].decode("utf-8"), re.S):
+            shared.append(html.unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", si, re.S))))
+    xml = files[sheet].decode("utf-8")
+
+    def text(cell):                       # the text in a cell's XML (shared or inline string)
+        if 't="s"' in cell:
+            v = re.search(r"<v>(\d+)</v>", cell)
+            return shared[int(v.group(1))] if v else ""
+        return html.unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", cell, re.S)))
+
+    num_txt = repr(value) if value != int(value) else str(int(value))
+    for row in re.finditer(r'<row\b[^>]*\br="(\d+)"[^>]*>(.*?)</row>', xml, re.S):
+        r, body = row.group(1), row.group(2)
+        a = re.search(r'<c\b[^>]*\br="A%s"[^>]*?(?:/>|>.*?</c>)' % r, body, re.S)
+        if not a or text(a.group(0)).strip() != name:
+            continue
+        b = re.search(r'<c\b[^>]*\br="B%s"[^>]*?(?:/>|>.*?</c>)' % r, body, re.S)
+        style = re.search(r'\bs="(\d+)"', b.group(0)) if b else None
+        cell = '<c r="B%s"%s><v>%s</v></c>' % (r, ' s="%s"' % style.group(1) if style else "", num_txt)
+        body2 = body.replace(b.group(0), cell, 1) if b else body.replace(a.group(0), a.group(0) + cell, 1)
+        xml = xml[:row.start(2)] + body2 + xml[row.end(2):]
+        break
+    else:
+        raise ValueError(f"{path.name}, Settings: no line {name} - add it in Excel first")
+    files[sheet] = xml.encode("utf-8")
+    shutil.copy2(path, path.with_name(path.stem + ".before_last_save" + path.suffix))
+    import os
+    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=path.parent)
+    os.close(fd)
+    tmp = Path(tmp)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, data in files.items():
+                z.writestr(infos[n], data, compress_type=zipfile.ZIP_DEFLATED)
+        os.replace(tmp, path)             # fails (PermissionError) while Excel has the file open
+    finally:
+        tmp.unlink(missing_ok=True)
+    return value
 
 
 def _settings(path):
@@ -210,10 +279,14 @@ def _pots(path, names_in_capital):
     return pots
 
 
-def load(path, expenses_by_year=None, spending_plan=None):
+def load(path, expenses_by_year=None, spending_plan=None, settings_override=None):
     """spending_plan: {"source": name, "steps": [[year, CHF a year in today's money], ...]} replaces
-    Settings → Annual_Spending_Plan (used for the scenario chosen on the forecast's pension page)."""
+    Settings → Annual_Spending_Plan (used for the scenario chosen on the forecast's pension page).
+    settings_override: {"Real_Return_pct": 3.0} - values tried on screen, not saved (preview)."""
     s = _settings(path)
+    for k, v in (settings_override or {}).items():
+        if k in EDITABLE_SETTINGS:
+            s[k] = float(v)
     steps = sorted((int(y), float(v)) for y, v in (spending_plan or {}).get("steps", []) if v)
     if steps:
         s["Annual_Spending_Plan_Setting"] = s["Annual_Spending_Plan"]

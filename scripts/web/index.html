@@ -181,8 +181,10 @@ function errors(d) {
   return e.length ? `<div class="err"><b>Problems reading the spreadsheets</b>${e.map(([k, v]) => `<br>${esc(k)}: ${esc(v)}`).join('')}</div>` : '';
 }
 function previewNote() {
-  const n = Object.keys(CE.edits).length;
-  return `<div class="banner" style="background:#211C10;border-color:#5A4A1F;color:#F5D58A"><b>Preview:</b> these figures include ${n} unsaved change${n > 1 ? 's' : ''} from the Expenses page. <span class="link" data-go="expenses">Save or reset them there →</span></div>`;
+  const n = Object.keys(CE.edits).length, parts = [];
+  if (n) parts.push(`${n} unsaved change${n > 1 ? 's' : ''} from the Expenses page <span class="link" data-go="expenses">(save or reset them there)</span>`);
+  if (CE.rr != null) parts.push(`a return on capital of ${CE.rr.toFixed(2)}% (not saved) <span class="link" data-go="pension">(save or reset it on the Pension page)</span>`);
+  return `<div class="banner" style="background:#211C10;border-color:#5A4A1F;color:#F5D58A"><b>Preview:</b> these figures include ${parts.join(' and ')}.</div>`;
 }
 function envBanner() {
   return (S.pvShown ? previewNote() : '') + (S.env === 'dev' ? '<div class="banner">Dev: example numbers from data\\dev, not your real data.</div>' : '');
@@ -507,11 +509,12 @@ const coNum = (v, c) => v == null ? '' : (c && c !== 'CHF' ? c + ' ' : '') + n0(
 function coDet(id, summary, body, cls) {
   return `<details id="${id}" ${CO.open[id] ? 'open' : ''} class="co-d ${cls || ''}"><summary>${summary}</summary><div class="co-b">${body}</div></details>`;
 }
-const CE = {edits: {}, env: null, err: '', busy: false};   // amounts changed on screen, not saved yet
+const CE = {edits: {}, env: null, err: '', busy: false, rr: null, rrErr: '', rrBusy: false};   // rr: return on capital tried with + / -
+function hasEdits() { return Object.keys(CE.edits).length > 0 || CE.rr != null; }   // amounts changed on screen, not saved yet
 const ceKey = (s, it) => s.sheet + '|' + it.row;
 const ceStep = v => v < 1000 ? 10 : 100;
 function ceView(c) {                   // the scenarios with the unsaved amounts applied
-  if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; }
+  if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; CE.rr = null; CE.rrErr = ''; }
   const fx = c.fx;
   return c.scenarios.map(s => {
     const groups = s.groups.map(g => {
@@ -613,8 +616,26 @@ function pFPension(d) {
     <div class="sub">The plan spends the chosen scenario's <b>Gross Income needed</b> = Net Income required (Expenses page) + the taxes of that way of living. Now: <b>${spendText(p)}</b>.</div></div>${fcPicker(d)}</div>
     ${fcTable(d, true)}${sel ? `<div><b style="font-size:14px">${esc(s.sheet)}: taxes, step by step</b>${sel}${params}</div>` : (F.options && F.options.length ? '<div class="small">No scenario chosen: the plan uses Settings → Annual_Spending_Plan.</div>' : '')}
     <div class="small">${cap}</div></div>
+  ${rrCard(d)}
   ${x.head}${x.start}${x.pensions}
   ${pScenarios(d, true)}`;
+}
+function rrCard(d) {                  // return on capital with + / - (tried as a preview until saved)
+  const sp = S.data && S.data.pension, saved = sp ? sp.settings.Real_Return_pct : null; if (saved == null) return '';
+  const v = CE.rr != null ? CE.rr : saved, infl = sp.settings.Inflation_pct, nom = ((1 + v / 100) * (1 + infl / 100) - 1) * 100;
+  const a = sp, b = S.preview && S.preview.pension, yrs = x => x >= 60 ? '60+' : (x || 0).toFixed(1), lastOf = q => (q.years[q.years.length - 1] || {}).lasts_years;
+  let eff = '';
+  if (CE.rr != null) eff = b && b.status && Math.abs(b.settings.Real_Return_pct - CE.rr) < 1e-9
+    ? `<div style="margin-top:6px">${Object.keys(CE.edits).length ? 'With your unsaved expense changes too: ' : ''}<b style="color:${b.status.on_track ? 'var(--ok)' : 'var(--bad)'}">${b.status.on_track ? 'the capital lasts' : 'the capital does not last'}</b> · capital lasts ${yrs(lastOf(a))} → <b>${yrs(lastOf(b))}</b> years · ${b.status.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(a.status.surplus))} → <b>${chf(Math.abs(b.status.surplus))}</b></div>`
+    : `<div class="small" style="margin-top:6px">Working out the effect on the plan…</div>`;
+  const btn = dd => `<button class="pm" data-rr="${dd}" title="${dd > 0 ? '+' : '−'}${RR_STEP.toFixed(2)}%">${dd > 0 ? '+' : '−'}</button>`;
+  return `<div class="card" id="rrCard"${CE.rr != null ? ' style="border-color:#5A4A1F;background:#211C10"' : ''}><h2>Return on capital</h2>
+    <div class="sub">Expected return after inflation and fund costs, one rate for the whole capital · Real_Return_pct in the Settings sheet of the pension plan</div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px">
+      <span style="white-space:nowrap;font-size:18px">${btn(-1)}<b ${CE.rr != null ? 'style="color:var(--warn)"' : ''}>${v.toFixed(2)}%</b> real${btn(1)}</span>
+      <span class="small">= ${nom.toFixed(2)}% a year with ${infl}% inflation${CE.rr != null ? ` · saved: ${saved}%` : ''}</span>
+      ${CE.rr != null ? `<span style="flex:1"></span><button class="btn" id="rrReset" title="Back to the value in the spreadsheet">Reset to spreadsheet value</button><button class="btn" id="rrSave" style="background:var(--blue);border-color:var(--blue)" ${CE.rrBusy ? 'disabled' : ''}>${CE.rrBusy ? 'Saving…' : 'Save to the pension plan'}</button>` : ''}
+    </div>${eff}${CE.rrErr ? `<div style="color:var(--bad);margin-top:4px">${esc(CE.rrErr)}</div>` : ''}</div>`;
 }
 function fcParams(c, s) {             // every input and rule the tax of this scenario uses
   const st = c.settings, cap = c.capital || {}, where = s.where, row = (a, b) => `<tr><td class="l">${esc(a)}</td><td class="l" style="white-space:normal">${b}</td></tr>`;
@@ -868,7 +889,8 @@ async function api(path, body) {
 }
 let pvTimer = null, pvSeq = 0;
 function pmSel(b) { return b ? `button.pm[data-ce="${CSS.escape(b.dataset.ce)}"][data-d="${b.dataset.d}"]` : null; }
-function firstVisiblePm() { return [...document.querySelectorAll('button.pm')].find(b => { const r = b.getBoundingClientRect(); return r.top > (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hdr')) || 72) && r.bottom < innerHeight; }); }
+const RR_STEP = 0.25, RR_MIN = -5, RR_MAX = 15;
+function firstVisiblePm() { return [...document.querySelectorAll('button.pm[data-ce]')].find(b => { const r = b.getBoundingClientRect(); return r.top > (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hdr')) || 72) && r.bottom < innerHeight; }); }
 function keepAt(sel, fn) {             // redraw without the page moving: the given button stays where it is on screen
   const el = sel && document.querySelector(sel), before = el ? el.getBoundingClientRect().top : null, y = window.scrollY;
   fn();
@@ -877,21 +899,21 @@ function keepAt(sel, fn) {             // redraw without the page moving: the gi
 }
 function askPreview() {                // recalculate everything with the unsaved amounts (nothing is written)
   clearTimeout(pvTimer);
-  if (!Object.keys(CE.edits).length) return;
+  if (!hasEdits()) return;
   pvTimer = setTimeout(async () => {
     const seq = ++pvSeq, changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
-    const r = await api('/api/preview', {env: S.env, year: S.year, changes});
-    if (seq !== pvSeq || r.status !== 200 || !Object.keys(CE.edits).length) return;
+    const r = await api('/api/preview', {env: S.env, year: S.year, changes, settings: CE.rr != null ? {Real_Return_pct: CE.rr} : {}});
+    if (seq !== pvSeq || r.status !== 200 || !hasEdits()) return;
     S.preview = r.j;
     if (S.mode === 'f' && S.tab === 'expenses') { const bar = document.getElementById('ceBar'); if (bar) keepAt(CE.last || pmSel(firstVisiblePm()), () => { bar.outerHTML = ceBar(S.data.cost, ceView(S.data.cost)); }); }
-    else render();
+    else keepAt(CE.lastRr || pmSel(firstVisiblePm()), render);
   }, 350);
 }
 async function load() {
   const r = await api('/api/data?env=' + S.env + (S.year ? '&year=' + S.year : ''));
   if (r.status === 401) { S.env = 'dev'; setEnvButtons(); askLogin(r.j.password_set); return load(); }
   if (r.status !== 200) { document.getElementById('main').innerHTML = `<div class="err">${esc(r.j.error || 'Could not load the data')}</div>`; return; }
-  S.data = r.j; if (Object.keys(CE.edits).length) askPreview(); render();
+  S.data = r.j; if (hasEdits()) askPreview(); render();
 }
 function routeFromHash() {               // #f/pension, #t/expenses ... (old links still work)
   const h = location.hash.slice(1), old = {pension: 't/pension', expenses: 't/expenses', scenarios: 'f/pension', cost: 'f/expenses', overview: 'f/overview'};
@@ -900,7 +922,7 @@ function routeFromHash() {               // #f/pension, #t/expenses ... (old lin
 }
 function render() {
   const saved = S.data, m = document.getElementById('main'); if (!saved) return;
-  const pv = Object.keys(CE.edits).length && S.preview && CE.env === S.env;
+  const pv = hasEdits() && S.preview && CE.env === S.env;
   const d = pv && S.mode === 'f' && S.tab !== 'expenses' ? S.preview : saved;
   S.pvShown = d !== saved;
   document.documentElement.style.setProperty('--hdr', (document.querySelector('header').offsetHeight + 8) + 'px');
@@ -935,7 +957,23 @@ document.addEventListener('click', async e => {
     CE.err = ''; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
     CE.last = pmSel(t); keepAt(CE.last, render); return;
   }
-  if (t.id === 'ceDiscard') { CE.edits = {}; CE.err = ''; S.preview = null; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; }); keepAt(pmSel(firstVisiblePm()), render); CE.last = null; return; }
+  if (t.dataset.rr) {
+    const saved = S.data.pension.settings.Real_Return_pct, cur = CE.rr != null ? CE.rr : saved;
+    let v = Math.round((cur + (+t.dataset.rr) * RR_STEP) / RR_STEP) * RR_STEP; v = Math.min(RR_MAX, Math.max(RR_MIN, +v.toFixed(2)));
+    CE.env = S.env; CE.rr = Math.abs(v - saved) < 1e-9 ? null : v; CE.rrErr = '';
+    CE.lastRr = `button.pm[data-rr="${t.dataset.rr}"]`;
+    if (!hasEdits()) S.preview = null; else askPreview();
+    keepAt(CE.lastRr, render); return;
+  }
+  if (t.id === 'rrReset') { CE.rr = null; CE.rrErr = ''; if (!hasEdits()) S.preview = null; else askPreview(); keepAt('#rrCard', render); return; }
+  if (t.id === 'rrSave') {
+    CE.rrBusy = true; keepAt('#rrCard', render);
+    const r = await api('/api/pension/setting', {env: S.env, name: 'Real_Return_pct', value: CE.rr}); CE.rrBusy = false;
+    if (r.j && r.j.ok) { CE.rr = null; CE.rrErr = ''; if (!hasEdits()) S.preview = null; const y = window.scrollY; await load(); window.scrollTo(0, y); }
+    else { CE.rrErr = (r.j && r.j.error) || 'Could not save'; keepAt('#rrCard', render); }
+    return;
+  }
+  if (t.id === 'ceDiscard') { CE.edits = {}; CE.err = ''; S.preview = null; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; }); keepAt(pmSel(firstVisiblePm()), render); CE.last = null; if (hasEdits()) askPreview(); return; }
   if (t.id === 'ceSave') {
     const changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
     document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });

@@ -9,6 +9,46 @@ class SheetError(Exception):
     """A problem in one of the spreadsheets, explained in words the dashboard can show."""
 
 
+_NO_RESULTS = {}
+
+
+def formulas_without_results(path, sheet):
+    """Cells of a sheet holding a formula but no stored result. A file saved by a script (openpyxl)
+    has none until Excel recalculates it, and every such cell would read as empty."""
+    import re
+    import zipfile
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return []
+    if key not in _NO_RESULTS:
+        found = {}
+        try:
+            with zipfile.ZipFile(path) as z:
+                wb = z.read("xl/workbook.xml").decode("utf-8")
+                rels = z.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+                for m in re.finditer(r'<sheet\b[^>]*>', wb):
+                    name = re.search(r'\bname="([^"]*)"', m.group(0))
+                    rid = re.search(r'\br:id="([^"]+)"', m.group(0))
+                    t = rid and re.search(r'<Relationship\b[^>]*\bId="%s"[^>]*>' % re.escape(rid.group(1)), rels)
+                    tgt = t and re.search(r'\bTarget="([^"]+)"', t.group(0))
+                    if not (name and tgt):
+                        continue
+                    part = tgt.group(1).lstrip("/")
+                    part = part if part.startswith("xl/") else "xl/" + part
+                    xml = z.read(part).decode("utf-8")
+                    bad = [c.group(1) for c in re.finditer(r'<c\b([^>]*)>((?:(?!</c>).)*?<f[ >/](?:(?!</c>).)*)</c>', xml, re.S)
+                           if 't="str"' not in c.group(1) and not re.search(r"<v>[^<]+</v>", c.group(2))]
+                    if bad:
+                        import html
+                        found[html.unescape(name.group(1))] = [re.search(r'\br="([^"]+)"', b).group(1) for b in bad]
+        except (KeyError, zipfile.BadZipFile, OSError):
+            pass
+        _NO_RESULTS.clear()
+        _NO_RESULTS[key] = found
+    return _NO_RESULTS[key].get(sheet, [])
+
+
 def read_sheet(path, sheet, required):
     """One sheet as a DataFrame with the column names stripped; checks the required columns exist."""
     try:
@@ -21,6 +61,12 @@ def read_sheet(path, sheet, required):
         raise SheetError(f"{path.name}: {e}")
     except PermissionError:
         raise SheetError(f"{path.name} is locked; close it in Excel and reload")
+    if df.isna().any().any():
+        bad = formulas_without_results(path, sheet)
+        if bad:
+            raise SheetError(f"{path.name}, sheet '{sheet}': {len(bad)} formula cell(s) ({', '.join(bad[:4])}"
+                             f"{'…' if len(bad) > 4 else ''}) have no result stored - the file was last saved by a "
+                             f"script. Open it in Excel, save it, close it and reload.")
     df.columns = [str(c).strip() for c in df.columns]
     missing = [c for c in required if c not in df.columns]
     if missing:

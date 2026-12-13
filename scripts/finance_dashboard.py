@@ -186,7 +186,7 @@ def commands(env):
                                           "env": c[5], "confirm": c[6], "runnable": c[7]} for c in COMMANDS]}
 
 
-def build(env, year=None, overrides=None):
+def build(env, year=None, overrides=None, settings=None):
     """Everything the page needs for one data area."""
     out = {"env": env, "root": str(ROOT), "pension": None, "expenses": None, "errors": {}}
     try:
@@ -211,7 +211,7 @@ def build(env, year=None, overrides=None):
     elif not files:
         out["errors"]["expenses"] = f"No expenses_<year>.xlsx in data/{env}/expenses"
     try:
-        out["pension"] = pm.load(pension_file(env), loaded)
+        out["pension"] = pm.load(pension_file(env), loaded, None, settings)
     except SheetError as e:
         out["errors"]["pension"] = str(e)
     except Exception as e:
@@ -235,7 +235,7 @@ def build(env, year=None, overrides=None):
         if steps:
             try:
                 src = chosen + (" less its other income" if sc.get("other_income_chf") else "")
-                out["pension"] = pm.load(pension_file(env), loaded, {"source": src, "steps": steps})
+                out["pension"] = pm.load(pension_file(env), loaded, {"source": src, "steps": steps}, settings)
             except Exception as e:
                 out["errors"]["pension"] = f"with scenario {chosen}: {e}"
                 traceback.print_exc()
@@ -455,6 +455,20 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError) as e:
                 return self._send({"ok": False, "error": str(e)}, code=400)
             return self._send({"ok": True, "saved": n})
+        if self.path == "/api/pension/setting":     # Save of the + / - buttons on the forecast's pension page
+            env = str(body.get("env", "dev"))
+            if env not in ("dev", "prod"):
+                return self._send({"ok": False, "error": "unknown data area"}, code=400)
+            if env == "prod" and not auth.valid(self._token()):
+                return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
+            from pension import model as pm
+            try:
+                v = pm.save_setting(pension_file(env), str(body.get("name", "")), body.get("value"))
+            except PermissionError:
+                return self._send({"ok": False, "error": f"{pension_file(env).name} is open in Excel: close it and press Save again."}, code=409)
+            except (ValueError, TypeError) as e:
+                return self._send({"ok": False, "error": str(e)}, code=400)
+            return self._send({"ok": True, "value": v})
         if self.path == "/api/preview":         # the whole page data with unsaved expense amounts (nothing is written)
             env = str(body.get("env", "dev"))
             if env not in ("dev", "prod"):
@@ -465,9 +479,13 @@ class Handler(BaseHTTPRequestHandler):
             for ch in (body.get("changes") or [])[:500]:
                 if isinstance(ch, dict) and isinstance(ch.get("row"), int) and isinstance(ch.get("amount"), (int, float)):
                     ov[(str(ch.get("sheet", "")), ch["row"])] = float(ch["amount"])
+            st = {}
+            for k, v in (body.get("settings") or {}).items() if isinstance(body.get("settings"), dict) else []:
+                if k in ("Real_Return_pct",) and isinstance(v, (int, float)) and -5 <= v <= 15:
+                    st[k] = float(v)
             year = body.get("year")
             try:
-                return self._send(build(env, int(year) if str(year or "").isdigit() else None, ov))
+                return self._send(build(env, int(year) if str(year or "").isdigit() else None, ov, st))
             except Exception as e:
                 traceback.print_exc()
                 return self._send({"error": str(e)}, code=500)
