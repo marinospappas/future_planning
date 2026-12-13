@@ -35,12 +35,30 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import auth  # noqa: E402
-from common.paths import ROOT, WEB, expense_files, pension_file  # noqa: E402
+from common.paths import ROOT, WEB, cost_file, expense_files, pension_file  # noqa: E402
 from common.sheets import SheetError, clean  # noqa: E402
 
 COOKIE = "ppt_session"
 SCRIPTS = Path(__file__).resolve().parent
 LAST_RUNS = ROOT / "config" / "last_runs.json"
+CHOICE = ROOT / "config" / "forecast_choice.json"      # {"dev": "Scenario 1 UK", "prod": ...}
+
+
+def load_choice():
+    try:
+        return json.loads(CHOICE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_choice(env, name):
+    c = load_choice()
+    if name:
+        c[env] = name
+    else:
+        c.pop(env, None)
+    CHOICE.parent.mkdir(parents=True, exist_ok=True)
+    CHOICE.write_text(json.dumps(c, indent=1), encoding="utf-8")
 
 # ---------------------------------------------------------------- the commands of the pane
 # id, group, title, help, arguments (after "python scripts\"), uses the data area {env}, confirm, runnable
@@ -168,7 +186,7 @@ def commands(env):
                                           "env": c[5], "confirm": c[6], "runnable": c[7]} for c in COMMANDS]}
 
 
-def build(env, year=None):
+def build(env, year=None, overrides=None):
     """Everything the page needs for one data area."""
     out = {"env": env, "root": str(ROOT), "pension": None, "expenses": None, "errors": {}}
     try:
@@ -199,6 +217,28 @@ def build(env, year=None):
     except Exception as e:
         out["errors"]["pension"] = f"{pension_file(env).name}: {e}"
         traceback.print_exc()
+    try:
+        from pension import cost_of_living as col
+        out["cost"] = col.load(cost_file(env), out["pension"], overrides)
+    except SheetError as e:
+        out["errors"]["cost of living"] = str(e)
+    except Exception as e:
+        out["errors"]["cost of living"] = f"{cost_file(env).name}: {e}"
+        traceback.print_exc()
+    # the scenario chosen on the forecast's pension page drives the plan's spending
+    cost, chosen = out.get("cost"), load_choice().get(env)
+    names = [s["sheet"] for s in (cost or {}).get("scenarios", [])]
+    out["forecast"] = {"choice": chosen if chosen in names else None, "options": names}
+    if out["forecast"]["choice"] and out["pension"]:
+        sc = next(s for s in cost["scenarios"] if s["sheet"] == chosen)
+        steps = [[b["year"], b["gross_chf"] - b.get("other_income_chf", 0)] for b in sc.get("by_period", [])]
+        if steps:
+            try:
+                src = chosen + (" less its other income" if sc.get("other_income_chf") else "")
+                out["pension"] = pm.load(pension_file(env), loaded, {"source": src, "steps": steps})
+            except Exception as e:
+                out["errors"]["pension"] = f"with scenario {chosen}: {e}"
+                traceback.print_exc()
     out["overview"] = overview(out)
     try:
         from common import fx
@@ -373,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local() or self.headers.get("X-Dashboard") != "1":
             return self._send({"error": "refused"}, code=403)
-        n = min(int(self.headers.get("Content-Length") or 0), 10_000)
+        n = min(int(self.headers.get("Content-Length") or 0), 100_000)
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
@@ -393,6 +433,44 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
             ok, msg = start_job(cid, env)
             return self._send({"ok": ok, "error": None if ok else msg}, code=200 if ok else 409)
+        if self.path == "/api/forecast":
+            env, name = str(body.get("env", "dev")), body.get("scenario")
+            if env not in ("dev", "prod"):
+                return self._send({"ok": False, "error": "unknown data area"}, code=400)
+            if env == "prod" and not auth.valid(self._token()):
+                return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
+            save_choice(env, str(name)[:80] if name else None)
+            return self._send({"ok": True})
+        if self.path == "/api/cost/save":
+            env = str(body.get("env", "dev"))
+            if env not in ("dev", "prod"):
+                return self._send({"ok": False, "error": "unknown data area"}, code=400)
+            if env == "prod" and not auth.valid(self._token()):
+                return self._send({"ok": False, "error": "Unlock prod first (Prod button, password)."}, code=401)
+            from pension import cost_of_living as col
+            try:
+                n = col.save_amounts(cost_file(env), body.get("changes"))
+            except PermissionError:
+                return self._send({"ok": False, "error": f"{cost_file(env).name} is open in Excel: close it and press Save again."}, code=409)
+            except (ValueError, KeyError) as e:
+                return self._send({"ok": False, "error": str(e)}, code=400)
+            return self._send({"ok": True, "saved": n})
+        if self.path == "/api/preview":         # the whole page data with unsaved expense amounts (nothing is written)
+            env = str(body.get("env", "dev"))
+            if env not in ("dev", "prod"):
+                return self._send({"error": "unknown data area"}, code=400)
+            if env == "prod" and not auth.valid(self._token()):
+                return self._send({"error": "locked", "password_set": auth.password_set()}, code=401)
+            ov = {}
+            for ch in (body.get("changes") or [])[:500]:
+                if isinstance(ch, dict) and isinstance(ch.get("row"), int) and isinstance(ch.get("amount"), (int, float)):
+                    ov[(str(ch.get("sheet", "")), ch["row"])] = float(ch["amount"])
+            year = body.get("year")
+            try:
+                return self._send(build(env, int(year) if str(year or "").isdigit() else None, ov))
+            except Exception as e:
+                traceback.print_exc()
+                return self._send({"error": str(e)}, code=500)
         if self.path == "/api/stop":
             stop_job()
             return self._send({"ok": True})

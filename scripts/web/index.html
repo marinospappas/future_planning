@@ -9,6 +9,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif}
 button{font:inherit;color:inherit}
+.pm{background:var(--panel2);border:1px solid var(--line);color:var(--tx);border-radius:6px;width:22px;height:22px;line-height:18px;padding:0;margin:0 5px;cursor:pointer;font-weight:700}.pm:hover{background:var(--blue);border-color:var(--blue)}
+.co-d{border:1px solid var(--line2);border-radius:12px;margin:6px 0;background:var(--panel2)}.co-d>summary{cursor:pointer;padding:10px 14px;list-style:revert}.co-d .co-b{padding:4px 14px 12px}.co-d .co-d{background:var(--panel)}.co-top>summary{font-size:15px}
 .mono{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace}
 header{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 24px;background:#0D1428;border-bottom:1px solid var(--line2)}
 header h1{margin:0;font-size:18px;font-weight:700;margin-right:10px}
@@ -22,6 +24,8 @@ nav button.on{background:#F2F5FF;color:#0B1020;box-shadow:0 2px 12px rgba(242,24
 .sp{flex:1}
 .btn{border:1px solid #2E3B63;background:#17213F;padding:8px 13px;border-radius:9px;cursor:pointer;font-weight:600}
 .btn:hover{background:var(--blue);border-color:var(--blue)}
+.btn.on{background:#F4F6FB;color:#0B1020;border-color:#F4F6FB}
+input[type=range]{width:100%;accent-color:#5B8DEF}
 select{background:#17213F;color:var(--tx);border:1px solid #2E3B63;border-radius:9px;padding:7px 10px;font:inherit}
 main{padding:22px 24px 80px;display:flex;flex-direction:column;gap:18px;max-width:1500px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
@@ -88,7 +92,8 @@ body.paneclosed #drawer{left:46px}
 <body>
 <header>
   <h1>Pensions &amp; Expenses Dashboard</h1>
-  <nav id="nav"><button data-tab="overview" class="on">Overview</button><button data-tab="pension">Pension &amp; investments</button><button data-tab="expenses">Expenses</button></nav>
+  <div class="seg" role="group" aria-label="Dashboard" id="modeSeg"><button data-mode="f">Forecast</button><button data-mode="t">Tracking</button></div>
+  <nav id="nav"><button data-tab="overview">Overview</button><button data-tab="expenses">Expenses</button><button data-tab="pension">Pension</button></nav>
   <span class="sp"></span>
   <span id="yearPick"></span>
   <div class="seg" role="group" aria-label="Data"><button id="envDev" class="on" data-env="dev">Dev (example)</button><button id="envProd" class="prod" data-env="prod">Prod 🔒</button></div>
@@ -105,7 +110,7 @@ body.paneclosed #drawer{left:46px}
 <div class="tip" id="tip"></div>
 <script>
 'use strict';
-const S = {tab: ['pension', 'expenses'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview', env: 'dev', year: null, data: null};
+const S = {...routeFromHash(), env: 'dev', year: null, data: null};
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const chf = (v, d = 0) => v == null ? '–' : (v < 0 ? '−' : '') + 'CHF ' + Math.abs(v).toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
@@ -175,8 +180,12 @@ function errors(d) {
   const e = Object.entries(d.errors || {});
   return e.length ? `<div class="err"><b>Problems reading the spreadsheets</b>${e.map(([k, v]) => `<br>${esc(k)}: ${esc(v)}`).join('')}</div>` : '';
 }
+function previewNote() {
+  const n = Object.keys(CE.edits).length;
+  return `<div class="banner" style="background:#211C10;border-color:#5A4A1F;color:#F5D58A"><b>Preview:</b> these figures include ${n} unsaved change${n > 1 ? 's' : ''} from the Expenses page. <span class="link" data-go="expenses">Save or reset them there →</span></div>`;
+}
 function envBanner() {
-  return S.env === 'dev' ? '<div class="banner">Dev: example numbers from data\\dev, not your real data.</div>' : '';
+  return (S.pvShown ? previewNote() : '') + (S.env === 'dev' ? '<div class="banner">Dev: example numbers from data\\dev, not your real data.</div>' : '');
 }
 function fxCard(r) {                  // exchange rates from the markets project
   if (!r) return '';
@@ -223,7 +232,7 @@ function pOverview(d) {
     h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Pension &amp; investments</h2><span class="link" data-go="pension">Details →</span></div>
       <div class="sub">End of ${s.year}</div><div class="g2" style="margin:12px 0">
       <div class="kpi"><div class="small">${s.on_track ? 'Surplus' : 'Deficit'} vs required capital</div><div class="v" style="color:${s.on_track ? 'var(--ok)' : 'var(--bad)'}">${sgnchf(s.surplus)}</div></div>
-      <div class="kpi"><div class="small">Money lasts (at planned withdrawals)</div><div class="v">${s.lasts_years >= 60 ? '60+' : s.lasts_years.toFixed(1)} years</div><div class="small">plan: ${p.end_year - s.year} years left</div></div></div>
+      <div class="kpi"><div class="small">Capital lasts (at planned withdrawals)</div><div class="v">${s.lasts_years >= 60 ? '60+' : s.lasts_years.toFixed(1)} years</div><div class="small">plan: ${p.end_year - s.year} years left</div></div></div>
       ${lineChart([{name: 'Required', vals: p.required_path.map(x => x.value), col: '#F5B94F', dash: 1}, {name: 'Actual', vals: p.required_path.map(x => (p.actual_path.find(a => a.year === x.year) || {}).value ?? null), col: '#35D399', w: 3, dots: 1}], p.required_path.map(x => x.year), {h: 180})}</div>`;
   }
   if (e) { const t = e.total;
@@ -235,23 +244,22 @@ function pOverview(d) {
   }
   return h + '</div>' + actionsCard(d.actions) + `<div class="g2">${monthCard(d.current_month)}${freshCard(d.freshness)}</div>` + fxCard(d.fx_rates);
 }
-function pPension(d) {
-  const p = d.pension; if (!p) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';
+function pensionParts(d) {
+  const p = d.pension; if (!p) return null;
   const s = p.status || {}, last = p.years[p.years.length - 1] || {}, st = p.settings;
   const xs = p.plan_path.map(x => x.year), find = (arr, y) => (arr.find(a => a.year === y) || {}).value ?? null;
-  let h = `${envBanner()}${errors(d)}<div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
+  const head = `<div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
     <div class="big">${s.on_track ? 'On track' : 'Not on track'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus))}</div>
     <div class="sub">End of ${s.year}: capital ${chf(last.capital)} against ${chf(last.required)} required for the remaining ${last.remaining_years} years.
-    Next year the capital supports withdrawals of ${chf(last.sustainable_next)} (plan ${chf(last.planned_next)}): <b>${last.adjust_next >= 0 ? 'you could take up to ' + chf(last.adjust_next) + ' more' : 'take ' + chf(-last.adjust_next) + ' less'}</b> to stay on plan.${last.sustainable_spend_today ? ` In today's francs the capital and pensions together support spending of <b>${chf(last.sustainable_spend_today)} a year</b> (plan ${chf(st.Annual_Spending_Plan)}).` : ''}</div></div></div>
+    Next year the capital supports withdrawals of ${chf(last.sustainable_next)} (plan ${chf(last.planned_next)}): <b>${last.adjust_next >= 0 ? 'you could take up to ' + chf(last.adjust_next) + ' more' : 'take ' + chf(-last.adjust_next) + ' less'}</b> to stay on plan.${last.sustainable_spend_today ? ` In today's francs the capital and pensions together support spending of <b>${chf(last.sustainable_spend_today)} a year</b> (plan ${chf(st.Annual_Spending_Plan)}${p.spending_plan && p.spending_plan.steps.length > 1 ? ' at first' : ''}).` : ''}</div></div></div>
   <div class="g4"><div class="kpi"><div class="small">Capital end of ${s.year}</div><div class="v">${chf(last.capital)}</div></div>
     <div class="kpi"><div class="small">Required capital</div><div class="v">${chf(last.required)}</div></div>
-    <div class="kpi"><div class="small">Money lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
+    <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Left in ${p.end_year} (today's CHF)</div><div class="v">${chf(p.end_value_today)}</div><div class="small">if returns follow the plan</div></div></div>
-  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${chf(st.Annual_Spending_Plan)} a year in today's CHF, minus the pensions · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
+  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${spendText(p)} in today's CHF, minus the pensions · return ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation)</div>
     <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
-    ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>
-  ${startCard(p)}
-  <div class="g2">${pensionsCard(p)}${potsCard(p)}</div>
+    ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>`;
+  const track = `${potsCard(p)}
   <div class="card"><h2>Year by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th>Capital</th><th>Required</th><th>Surplus / deficit</th><th class="l">Verdict</th><th>Withdrawn</th><th>Planned withdrawal</th><th>Sustainable next year</th><th>Adjust next year</th></tr></thead><tbody>
     ${p.years.map(y => `<tr><td>${y.year}</td><td>${n0(y.capital)}</td><td>${n0(y.required)}</td><td style="color:${y.on_track ? 'var(--ok)' : 'var(--bad)'}">${n0(y.surplus)}</td><td class="l">${y.on_track ? '<span class="tag t-ok">on track</span>' : '<span class="tag t-bad">deficit</span>'}</td><td>${y.year === p.start_year ? '–' : n0(y.withdrawn)}</td><td>${y.year === p.start_year ? '–' : n0(y.planned_withdrawal)}</td><td>${n0(y.sustainable_next)}</td><td style="color:${y.adjust_next >= 0 ? 'var(--ok)' : 'var(--bad)'}">${n0(y.adjust_next)}</td></tr>`).join('')}</tbody></table></div>
     <div class="small">Required = what the capital must be at year end to pay the planned withdrawals (spending rising with inflation, minus the pensions of each year) until ${p.end_year}. Withdrawn comes from the Flows sheet or, if blank, the expense tracker.</div></div>
@@ -261,7 +269,16 @@ function pPension(d) {
   <div class="card"><h2>Holdings at end of ${p.latest_year}</h2><div class="scroll"><table><thead><tr><th>Pot</th><th class="l">Holding</th><th class="l">ISIN</th><th class="l">Account</th><th class="l">Bucket</th><th>Value CHF</th><th>In currency</th><th>Cost</th><th>Unrealized gain</th></tr></thead><tbody>
     ${p.pots.map(pt => p.holdings.filter(x => x.pot === pt.name).map((x, i) => `<tr><td>${i ? '' : `<b>${esc(pt.name)}</b>`}</td><td class="l">${x.holding === x.pot ? '' : esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${x.currency !== 'CHF' && x.local_value != null ? esc(x.currency) + ' ' + n0(x.local_value) : ''}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')).join('')}</tbody></table></div>
     <div class="small" style="margin-top:6px">GBP and EUR values are converted at the 31 December rate from the rates file.</div></div>`;
-  return h;
+  return {p, head, start: startCard(p), pensions: pensionsCard(p), track};
+}
+function spendText(p) {                 // the plan's spending: from the chosen scenario or the Settings
+  const sp = p.spending_plan || {steps: [[0, p.settings.Annual_Spending_Plan]]}, st = sp.steps || [];
+  const v = st.map((x, i) => `${chf(x[1])}${st.length > 1 ? (i ? ' from ' + x[0] : ' until ' + ((st[1] || [0])[0] - 1)) : ''}`).join(', ');
+  return `${v} a year${sp.source && !sp.source.startsWith('Settings') ? ' (' + esc(sp.source) + ')' : ''}`;
+}
+function pTPension(d) {
+  const x = pensionParts(d); if (!x) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';
+  return envBanner() + errors(d) + x.head + x.track;
 }
 function startCard(p) {
   const pw = (p.pension_warnings || []).map(x => `<div class="err"><b>Pensions:</b> ${esc(x)}</div>`).join('');
@@ -323,6 +340,327 @@ function startSheetCard(p, I) {
     ${I.lines.filter(l => l.kind === 'Locked').map(l => `<div class="small" style="margin-top:6px"><b>${esc(l.item)}</b> is counted at its full value until ${dd(l.locked_until)}. When it is withdrawn, an estimated ${chf(l.tax_later)} withdrawal tax is due (taxed on its own if it is in a different year from the other withdrawals); the rest then joins the Swiss Portfolio.</div>`).join('')}
     <div class="small" style="margin-top:6px">GBP values converted at the 31 December ${I.year} rate (or the latest rate in the file). This is how to set the Swiss Portfolio up. For later year ends, enter the actual holdings in the Capital sheet.</div></div>`;
 }
+// ---------------------------------------------------------------- scenarios: the next 5 years
+const SCN_PLAN = () => S.data && S.data.pension && S.data.pension.scenario ? Math.round(S.data.pension.scenario.spending_today) : 0;
+const SCN_DEFAULT = () => ({spend: SCN_PLAN(), infl: S.data && S.data.pension ? S.data.pension.settings.Inflation_pct : 1, rs: 6, rb: 1, rc: 0.3, rg: 3,
+  shock: 'none', gbp: 0, eur: 0, delay: 0, unlock: true, preset: 'base', horizon: SC0H()});
+let SCH = 5; const SC0H = () => SCH;
+const SCN_PRESETS = {
+  base: {label: 'Base', set: {}, help: 'the assumptions as set'},
+  badstart: {label: 'Bad start', set: {shock: 'crash1'}, help: 'shares −25% in the first year'},
+  twobad: {label: 'Two bad years', set: {shock: 'two'}, help: 'shares −15% then −10%'},
+  lowret: {label: 'Low returns', set: {rs: 3, rb: 0.5, rg: 1}, help: 'shares 3%, bonds 0.5%, gold 1% a year'},
+  spend: {label: 'Spend +15%', set: {get spend() { return Math.round(SCN_PLAN() * 1.15 / 1000) * 1000; }}, help: 'spending 15% above plan'},
+  late: {label: 'Pensions 1 year late', set: {delay: 1}, help: 'the 2030 pensions start a year later'},
+};
+let SC = SCN_DEFAULT();
+const SHOCKS = {none: 'No shock', crash1: 'Shares −25% in year 1', crash2: 'Shares −25% in year 2', two: 'Shares −15% then −10%', boom: 'Shares +15% in year 1'};
+function scnFmt(k, v) { return k === 'spend' ? chf(v) : ['gbp', 'eur'].includes(k) ? (v > 0 ? '+' : '') + v + '%' : k === 'delay' ? (v ? '+' + v + ' year' + (v > 1 ? 's' : '') : 'on time') : ['rs', 'rb', 'rc', 'rg', 'infl'].includes(k) ? v.toFixed(1) + '%' : String(v); }
+function scnMarkPreset() { document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', b.dataset.preset === SC.preset)); }
+
+function scnSim(p, P) {
+  const Z = p.scenario, y0 = Z.from_year, ps = Z.plan_start, infl = P.infl / 100, BK = ['Cash', 'Bonds', 'Gold', 'Growth'];
+  const lockY = Z.locked.until ? +Z.locked.until.slice(0, 4) : null, lockM = Z.locked.until ? +Z.locked.until.slice(5, 7) : 1;
+  const fx = {CHF: 1, GBP: 1 + P.gbp / 100, EUR: 1 + P.eur / 100};
+  const share = (pn, y) => { let st = pn.start ? new Date(pn.start + 'T00:00:00') : null; const en = pn.end ? new Date(pn.end + 'T00:00:00') : null;
+    if (st && st.getFullYear() > y0) st = new Date(st.getFullYear() + P.delay, st.getMonth(), 1);
+    const fm = !st || st.getFullYear() < y ? 1 : st.getFullYear() > y ? 13 : st.getMonth() + 1;
+    const lm = !en || en.getFullYear() > y ? 12 : en.getFullYear() < y ? 0 : en.getMonth() + 1;
+    return Math.max(0, lm - fm + 1) / 12; };
+  const pens = y => Z.pensions.reduce((a, pn) => a + pn.chf_today * fx[pn.currency] * share(pn, y) * (pn.linked ? (1 + infl) ** (y - ps) : 1), 0);
+  const steps = Z.spending_steps && Z.spending_steps.length ? Z.spending_steps : [[0, Z.spending_today]];
+  const stepAt = y => { let v = steps[0][1]; for (const [yy, vv] of steps) if (yy <= y) v = vv; return v; };
+  const spendY = y => P.spend * stepAt(y) / steps[0][1] * (1 + infl) ** (y - ps);
+  const w = y => spendY(y) - pens(y), wp = y => Math.max(w(y), 0);
+  const span = (y, n) => { let t = 0; for (let k = 0; k < n; k++) t += wp(y + k); return t; };
+  const rS = i => P.shock === 'crash1' && i === 1 ? -25 : P.shock === 'crash2' && i === 2 ? -25 : P.shock === 'two' && i === 1 ? -15 : P.shock === 'two' && i === 2 ? -10 : P.shock === 'boom' && i === 1 ? 15 : P.rs;
+  const R = {Cash: P.rc / 100, Bonds: P.rb / 100, Gold: P.rg / 100};
+  const m = Object.assign({}, Z.managed); let locked = Z.locked.value || 0, lockedOpen = !lockY;
+  const rb = (p.reserve && p.reserve.by_bucket) || {}; let reserve = {Bonds: rb.Bonds || 0, Growth: (rb.Growth || 0) + (rb.Cash || 0) + (rb.Gold || 0)};
+  let gchg = Z.last_growth_change;
+  const rows = [{year: y0, start: true, ...Object.fromEntries(BK.map(b => [b, m[b]])), locked, reserve: reserve.Bonds + reserve.Growth,
+    plan: BK.reduce((a, b) => a + m[b], 0) + locked, cover: (m.Cash + m.Bonds) / (wp(y0 + 1) || 1)}];
+  for (let i = 1; i <= (P.horizon || 5); i++) {
+    const y = y0 + i, flags = [], steps = [];
+    const planCap = BK.reduce((a, b) => a + m[b], 0) + locked;
+    const T = {Cash: span(y, P.cy), Bonds: span(y + P.cy, P.by), Gold: P.gold / 100 * planCap};
+    const good = gchg == null || gchg >= 0, recovered = (m.Growth + locked) >= Z.growth_start;
+    const band = P.band / 100, gHi = T.Gold * (1 + band), gLo = T.Gold * (1 - band);
+    const spare = () => m.Gold > gHi && T.Gold > 0 ? Math.max(m.Gold - T.Gold, 0) : 0;
+    const sell = (src, amt, to, why) => { amt = Math.min(amt, m[src]); if (amt < 1) return 0; m[src] -= amt; m[to] += amt; steps.push({src, to, amt, why}); return amt; };
+    let n = Math.max(T.Cash - m.Cash, 0);
+    if (n > 0) { n -= sell('Gold', Math.min(n, spare()), 'Cash', 'gold above its band');
+      if (n > 0) { if (good) n -= sell('Growth', n, 'Cash', 'good year: from shares');
+        else { n -= sell('Bonds', n, 'Cash', 'bad year: from bonds'); if (n > 0) { n -= sell('Growth', n, 'Cash', 'bonds not enough: from shares'); flags.push('shares sold after a fall'); } } } }
+    let gap = Math.max(T.Bonds - m.Bonds, 0);
+    if (gap > 0) { gap -= sell('Gold', Math.min(gap, spare()), 'Bonds', 'gold above its band');
+      if (good && gap > 0) sell('Growth', recovered ? gap : gap / 2, 'Bonds', recovered ? 'bond reserve in full' : 'half the bond gap'); }
+    if (good && T.Gold > 0) { if (m.Gold < gLo) sell('Growth', T.Gold - m.Gold, 'Gold', 'gold below its band'); else if (spare() > 0) sell('Gold', spare(), 'Growth', 'gold above its band'); }
+    const floor = span(y, P.floor), floorOk = m.Cash + m.Bonds >= floor;
+    if (!floorOk) flags.push('below safety floor');
+    // the year's withdrawal (planned spending minus pensions), from cash
+    const wy = w(y); let need = Math.max(wy, 0);
+    for (const b of ['Cash', 'Bonds', 'Gold', 'Growth']) { const t = Math.min(need, m[b]); if (b !== 'Cash' && t > 1) flags.push(`cash ran short: ${n0(t)} taken from ${b === 'Growth' ? 'shares' : b.toLowerCase()}`); m[b] -= t; need -= t; }
+    if (wy < 0) m.Cash -= wy;                       // pensions above spending: the surplus stays in cash
+    if (need > 1) flags.push(`capital ran out: ${n0(need)} not covered`);
+    // returns over the year
+    const rs = rS(i) / 100;
+    for (const b of ['Cash', 'Bonds', 'Gold']) m[b] *= 1 + R[b];
+    m.Growth *= 1 + rs; locked *= 1 + rs; reserve.Growth *= 1 + rs; reserve.Bonds *= 1 + R.Bonds;
+    gchg = rs;
+    let tax = 0, unlocked = 0;
+    if (P.unlock && !lockedOpen && lockY && y >= lockY) {      // the locked account opens: tax, then into the Swiss Portfolio (shares)
+      tax = locked * Z.locked.tax_rate; unlocked = locked - tax; m.Growth += unlocked; locked = 0; lockedOpen = true; }
+    const plan = BK.reduce((a, b) => a + m[b], 0) + locked;
+    rows.push({year: y, pensions: pens(y), spending: spendY(y), withdrawal: wy, steps, flags, floorOk, rs: rs * 100, good,
+      ...Object.fromEntries(BK.map(b => [b, m[b]])), locked, reserve: reserve.Bonds + reserve.Growth, plan, tax, unlocked,
+      target: T, cover: (m.Cash + m.Bonds) / (wp(y + 1) || 1)});
+  }
+  return rows;
+}
+
+function scnChart(rows, base, focusTo) {
+  const H = 280, keys = [['locked', '#A78BFA', 'Swiss Locked Account'], ['Growth', '#35D399', 'Swiss shares'], ['Gold', '#FFD36B', 'Gold'], ['Bonds', '#F5B94F', 'Bonds'], ['Cash', '#90C2FF', 'Cash']];
+  const tot = r => keys.reduce((a, [k]) => a + (r[k] || 0), 0), vmax = Math.max(...rows.map(tot), ...base.map(tot)) * 1.1;
+  const step = nice(vmax), top = Math.ceil(vmax / step) * step, Y = v => H * (1 - v / top), n = rows.length;
+  const kf = v => v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v / 1e3) + 'k';
+  let grid = ''; for (let g = 0; g <= top + step / 2; g += step) grid += `<div style="position:absolute;left:0;right:0;top:${Y(g)}px;border-top:1px dashed #24304F"></div><span class="small mono" style="position:absolute;right:calc(100% + 6px);top:${Y(g)}px;transform:translateY(-50%)">${kf(g)}</span>`;
+  const cols = rows.map((r, i) => { let acc = 0; const bars = keys.map(([k, c, lab]) => { const v = r[k] || 0; if (v < 1) return ''; const b = `<div title="${lab}: ${chf(v)}" style="position:absolute;left:${n > 11 ? 12 : 22}%;right:${n > 11 ? 12 : 22}%;bottom:${H - Y(acc)}px;height:${Y(acc) - Y(acc + v)}px;background:${c};${r.start ? 'opacity:.75' : ''}"></div>`; acc += v; return b; }).join('');
+    const bt = tot(base[i]), focus = !r.start && r.year <= focusTo;
+    return `<div style="position:relative;height:${H}px;${focus ? 'background:rgba(245,185,79,.07)' : ''}">${bars}
+      ${n > 11 && i % 2 && i !== n - 1 ? '' : `<span class="mono small" style="position:absolute;left:-20px;right:-20px;text-align:center;top:${Y(tot(r)) - 18}px;color:#E9EDF6;font-weight:700;${n > 11 ? 'font-size:10px' : ''}">${kf(tot(r))}</span>`}
+      ${Math.abs(bt - tot(r)) > 500 ? `<div title="base case: ${chf(bt)}" style="position:absolute;left:12%;right:12%;top:${Y(bt)}px;border-top:2px dashed #C9D2EA"></div>` : ''}
+      ${r.flags && r.flags.length ? `<span title="${esc(r.flags.join('; '))}" style="position:absolute;left:50%;transform:translateX(-50%);bottom:4px;font-size:16px">⚠️</span>` : ''}</div>`; }).join('');
+  const xl = rows.map(r => `<div style="text-align:center;padding-top:6px;${n > 11 ? 'font-size:11px' : ''}"><b>${r.start ? (n > 11 ? '' : 'end ') + r.year : n > 11 ? "'" + String(r.year).slice(2) : r.year}</b>${n > 11 ? '' : `<div class="small">${r.start ? 'now' : 'end of year'}</div>`}</div>`).join('');
+  return `<div style="margin:18px 0 0 46px"><div style="position:relative;display:grid;grid-template-columns:repeat(${n},1fr);border-left:1px solid #2E3B63;border-bottom:1px solid #2E3B63">${grid}${cols}</div><div style="display:grid;grid-template-columns:repeat(${n},1fr)">${xl}</div></div>
+    <div class="legend" style="margin-top:8px">${keys.slice().reverse().map(([k, c, lab]) => `<span><span class="sw" style="background:${c};height:10px;width:10px;border-radius:2px"></span>${lab}</span>`).join('')}<span><span class="sw" style="border-top:2px dashed #C9D2EA;height:0;width:14px"></span>base case</span><span><span class="sw" style="background:rgba(245,185,79,.25);height:10px;width:10px"></span>focus years</span></div>`;
+}
+
+function pScenarios(d, noHead) {
+  const p = d.pension; if (!p || !p.scenario) return (noHead ? '' : envBanner() + errors(d)) + '<div class="card">No pension data for the projection yet.</div>';
+  const st = p.settings, Z = p.scenario;
+  if (SC.planRef !== Z.spending_today) { Object.assign(SC, SCN_DEFAULT(), {preset: 'base'}); SC.planRef = Z.spending_today; }
+  Object.assign(SC, {cy: st.Cash_Years, by: st.Bond_Years, floor: st.Safety_Floor_Years, gold: st.Gold_pct, band: st.Gold_Band_pct});
+  const sl = (k, lab, min, max, stepv, help) => `<label style="display:flex;flex-direction:column;gap:4px"><span style="display:flex;justify-content:space-between"><b style="font-size:13px">${lab}</b><span class="mono" id="scv-${k}">${scnFmt(k, SC[k])}</span></span><input type="range" data-scn="${k}" min="${min}" max="${max}" step="${stepv}" value="${SC[k]}"><span class="small">${help}</span></label>`;
+  return `${noHead ? '' : envBanner() + errors(d)}
+  <div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>Projection: the next ${SC.horizon} years</h2><label class="small" style="display:flex;align-items:center;gap:6px">Look ahead <select data-scn="horizon">${[5, 10, 15, 20].map(h => `<option value="${h}" ${SC.horizon === h ? 'selected' : ''}>${h} years (to ${Z.from_year + h})</option>`).join('')}</select></label><span class="small">from the end of ${Z.from_year} · ${Z.from_year > Z.plan_start ? 'actual year-end values' : 'the start state'}</span></div>
+    <div class="sub">Move the sliders: the projection follows the plan's rules year by year (January refill, withdrawal from cash, returns, the 2030 pensions, the locked account opening in ${Z.locked.until ? Z.locked.until.slice(0, 4) : '–'}). The shaded years are the ones to watch: before the pensions start and before the locked account opens.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">${Object.entries(SCN_PRESETS).map(([k, v]) => `<button class="btn ${SC.preset === k ? 'on' : ''}" data-preset="${k}" title="${esc(v.help)}">${esc(v.label)}</button>`).join('')}</div>
+    <div class="g4" style="gap:18px">
+      ${sl('spend', 'Annual spending', Math.round(Z.spending_today * 0.5 / 1000) * 1000, Math.round(Z.spending_today * 1.6 / 1000) * 1000, 1000, `a year in today's CHF · plan ${chf(Z.spending_today)}`)}
+      ${sl('rs', 'Shares return', -5, 12, 0.5, 'per year, before inflation')}
+      ${sl('rb', 'Bonds return', -2, 5, 0.1, 'per year')}
+      ${sl('rg', 'Gold return', -10, 12, 0.5, 'per year')}
+      ${sl('rc', 'Cash interest', 0, 3, 0.1, 'per year')}
+      ${sl('infl', 'Inflation', 0, 5, 0.1, 'spending and linked pensions rise with it')}
+      ${sl('gbp', 'Pound vs franc', -25, 25, 1, 'changes the UK pensions in CHF')}
+      ${sl('eur', 'Euro vs franc', -25, 25, 1, 'changes the Greek pension in CHF')}
+      ${sl('delay', '2030 pensions start', 0, 3, 1, 'delay in years')}
+      <label style="display:flex;flex-direction:column;gap:4px"><b style="font-size:13px">Market shock</b><select data-scn="shock">${Object.entries(SHOCKS).map(([k, v]) => `<option value="${k}" ${SC.shock === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="small">replaces the shares return in that year</span></label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-scn="unlock" ${SC.unlock ? 'checked' : ''}> <span><b style="font-size:13px">Locked account opens</b><br><span class="small">taxed (${(Z.locked.tax_rate * 100).toFixed(1)}%) and added to the Swiss shares</span></span></label>
+    </div></div>
+  <div id="scnOut"></div>`;
+}
+
+function scnUpdate() {
+  const el = document.getElementById('scnOut'); if (!el || !S.data || !S.data.pension) return;
+  const p = S.data.pension, Z = p.scenario;
+  const rows = scnSim(p, SC), base = scnSim(p, Object.assign(SCN_DEFAULT(), {horizon: SC.horizon, cy: SC.cy, by: SC.by, floor: SC.floor, gold: SC.gold, band: SC.band}));
+  const pStarts = Z.pensions.filter(x => x.start && +x.start.slice(0, 4) > Z.from_year).map(x => +x.start.slice(0, 4) + SC.delay);
+  const focusTo = Math.max(Z.from_year, ...(pStarts.length ? pStarts : [Z.from_year]), Z.locked.until ? +Z.locked.until.slice(0, 4) - 1 : Z.from_year);
+  const last = rows[rows.length - 1], bl = base[base.length - 1], ys = rows.slice(1);
+  const minCover = Math.min(...ys.map(r => r.cover)), flags = ys.filter(r => r.flags.length);
+  const totalW = ys.reduce((a, r) => a + Math.max(r.withdrawal, 0), 0), totalP = ys.reduce((a, r) => a + r.pensions, 0), tax = ys.reduce((a, r) => a + r.tax, 0);
+  const dlt = (a, b) => Math.abs(a - b) < 500 ? '<span class="small">same as base</span>' : `<span class="small" style="color:${a > b ? 'var(--ok)' : 'var(--bad)'}">${a > b ? '+' : '−'}${chf(Math.abs(a - b)).replace('CHF ', 'CHF ')} vs base</span>`;
+  const kp = (lab, v, sub) => `<div class="kpi"><div class="small">${lab}</div><div class="v">${v}</div><div>${sub}</div></div>`;
+  const fy = rows.filter(r => !r.start && r.year <= focusTo);
+  el.innerHTML = `<div class="g4">
+      ${kp(`Capital in the plan, end ${last.year}`, chf(last.plan), dlt(last.plan, bl.plan))}
+      ${kp(`Total capital, end ${last.year}`, chf(last.plan + last.reserve), '<span class="small">incl. UK reserve ' + chf(last.reserve) + '</span>')}
+      ${kp('Lowest cover (cash + bonds)', minCover.toFixed(1) + ' years', `<span class="small" style="color:${minCover < SC.floor ? 'var(--bad)' : 'var(--ok)'}">of the next year's withdrawal · safety floor ${SC.floor} years</span>`)}
+      ${kp('Years with a warning', String(flags.length), flags.length ? '<span class="small" style="color:var(--bad)">' + esc(flags.map(r => r.year + ': ' + r.flags[0]).join(' · ')) + '</span>' : '<span class="small" style="color:var(--ok)">none: the plan holds</span>')}
+    </div>
+    <div class="card"><h2>The plan's capital at each year end</h2><div class="sub">Stacked: Swiss Locked Account at the bottom, then the Swiss Portfolio's shares, gold, bonds and cash. The UK reserve is not in the bars (kept for the very end). ⚠️ = a warning in that year (hover).</div>${scnChart(rows, base, focusTo)}</div>
+    <div class="g2">
+      <div class="card"><h2>Money in and out</h2><div class="sub">Spending, pensions and what the capital has to pay each year (spending ${chf(SC.spend)} a year in today's CHF${Math.abs(SC.spend - Z.spending_today) > 1 ? ', plan ' + chf(Z.spending_today) : ''})</div><div style="height:12px"></div>
+        ${lineChart([{name: 'Spending', vals: ys.map(r => r.spending), col: '#C9D2EA', dash: 1}, {name: 'Pensions', vals: ys.map(r => r.pensions), col: '#35D399', w: 2.5, dots: 1}, {name: 'Withdrawn from capital', vals: ys.map(r => r.withdrawal), col: '#F5B94F', w: 2.5, dots: 1}], ys.map(r => r.year), {h: 200})}
+        <div class="legend" style="margin-top:6px"><span><span class="sw" style="background:#C9D2EA"></span>Spending</span><span><span class="sw" style="background:#35D399"></span>Pensions</span><span><span class="sw" style="background:#F5B94F"></span>Withdrawn from capital</span></div>
+        <div class="small" style="margin-top:6px">Over the ${ys.length} years: pensions ${chf(totalP)}, withdrawn from capital ${chf(totalW)}${tax ? ', withdrawal tax on the locked account ' + chf(tax) : ''}.</div></div>
+      <div class="card"><h2>The focus years ${fy.length ? fy[0].year + '–' + fy[fy.length - 1].year : ''}</h2><div class="sub">Before the pensions start${SC.delay ? ' (delayed)' : ''} and the locked account opens: the capital pays the most and only the Swiss Portfolio can be sold.</div>
+        <table style="margin-top:8px"><thead><tr><th>Year</th><th>Withdrawal</th><th>Cash + bonds after</th><th>Cover</th><th class="l"></th></tr></thead><tbody>
+        ${fy.map(r => `<tr><td>${r.year}</td><td>${n0(r.withdrawal)}</td><td>${n0(r.Cash + r.Bonds)}</td><td>${r.cover.toFixed(1)} yrs</td><td class="l">${r.flags.length ? '<span class="tag t-bad">' + esc(r.flags[0]) + '</span>' : '<span class="tag t-ok">ok</span>'}</td></tr>`).join('')}</tbody></table>
+        <div class="small" style="margin-top:6px">Withdrawals in these years: ${chf(fy.reduce((a, r) => a + Math.max(r.withdrawal, 0), 0))} in total.</div></div>
+    </div>
+    <div class="card"><h2>Year by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th>Shares</th><th>Pensions</th><th>Spending</th><th>Withdrawal</th><th class="l">January refill</th><th>Cash</th><th>Bonds</th><th>Gold</th><th>Swiss shares</th><th>Locked</th><th>Plan capital</th><th>Cover</th><th class="l">Warnings</th></tr></thead><tbody>
+      ${rows.map(r => r.start ? `<tr style="color:var(--mut)"><td>end ${r.year}</td><td></td><td></td><td></td><td></td><td class="l small">now</td><td>${n0(r.Cash)}</td><td>${n0(r.Bonds)}</td><td>${n0(r.Gold)}</td><td>${n0(r.Growth)}</td><td>${n0(r.locked)}</td><td>${n0(r.plan)}</td><td>${r.cover.toFixed(1)}</td><td></td></tr>`
+        : `<tr style="${r.year <= focusTo ? 'background:rgba(245,185,79,.06)' : ''}"><td><b>${r.year}</b></td><td style="color:${r.rs >= 0 ? 'var(--ok)' : 'var(--bad)'}">${pct(r.rs)}</td><td>${n0(r.pensions)}</td><td>${n0(r.spending)}</td><td><b>${n0(r.withdrawal)}</b></td>
+          <td class="l small" style="white-space:normal;min-width:220px">${r.steps.length ? r.steps.map(x => `${n0(x.amt)} ${x.src === 'Growth' ? 'shares' : x.src.toLowerCase()} → ${x.to === 'Growth' ? 'shares' : x.to.toLowerCase()}`).join('<br>') : '–'}${r.unlocked ? `<br><span style="color:#A78BFA">locked account opens: ${n0(r.unlocked)} to shares after ${n0(r.tax)} tax</span>` : ''}</td>
+          <td>${n0(r.Cash)}</td><td>${n0(r.Bonds)}</td><td>${n0(r.Gold)}</td><td>${n0(r.Growth)}</td><td>${n0(r.locked)}</td><td><b>${n0(r.plan)}</b></td><td style="color:${r.cover < SC.floor ? 'var(--bad)' : 'inherit'}">${r.cover.toFixed(1)}</td><td class="l small" style="white-space:normal;color:var(--bad)">${esc(r.flags.join('; '))}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="small" style="margin-top:6px">Each year: January refill by the plan's rules (decided on the previous year's shares return) → that year's withdrawal (spending − pensions) from cash → returns. Cover = cash + bonds at year end in years of the next withdrawal. Returns are your assumptions, not forecasts; the UK reserve grows with the shares and bonds returns.</div></div>`;
+}
+
+// ---------------------------------------------------------------- Cost of Living Forecast
+const CO = {per: 0, open: {}};
+const coShort = t => { const s = String(t).split(' – '); return s.length > 1 ? s.slice(1).join(' – ') : s[0]; };
+const coNum = (v, c) => v == null ? '' : (c && c !== 'CHF' ? c + ' ' : '') + n0(v);
+function coDet(id, summary, body, cls) {
+  return `<details id="${id}" ${CO.open[id] ? 'open' : ''} class="co-d ${cls || ''}"><summary>${summary}</summary><div class="co-b">${body}</div></details>`;
+}
+const CE = {edits: {}, env: null, err: '', busy: false};   // amounts changed on screen, not saved yet
+const ceKey = (s, it) => s.sheet + '|' + it.row;
+const ceStep = v => v < 1000 ? 10 : 100;
+function ceView(c) {                   // the scenarios with the unsaved amounts applied
+  if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; }
+  const fx = c.fx;
+  return c.scenarios.map(s => {
+    const groups = s.groups.map(g => {
+      const items = g.items.map(it => {
+        const k = ceKey(s, it), a = k in CE.edits ? CE.edits[k] : it.amount, own = a * it.times;
+        return Object.assign({}, it, {amount: a, orig: it.amount, edited: k in CE.edits, key: k, own, chf: own * (fx[it.currency] || 1)});
+      });
+      return Object.assign({}, g, {items, chf: items.reduce((x, it) => x + it.chf, 0)});
+    });
+    const sub = groups.reduce((x, g) => x + g.chf, 0), cont = sub * s.contingency_pct / 100;
+    return Object.assign({}, s, {groups, subtotal_chf: sub, contingency_chf: cont, expenses_chf: sub + cont, saved_chf: s.expenses_chf});
+  });
+}
+function ceBar(c, V) {
+  const n = Object.keys(CE.edits).length; if (!n && !CE.err) return '';
+  const diffs = V.filter(s => Math.abs(s.expenses_chf - s.saved_chf) > 0.5).map(s => `${esc(s.sheet)}: ${n0(s.saved_chf)} → <b>${n0(s.expenses_chf)}</b>`).join(' · ');
+  const a = S.data && S.data.pension, b = S.preview && S.preview.pension, ch = S.data && S.data.forecast && S.data.forecast.choice;
+  let plan = '';
+  if (n && ch && a && b && a.status && b.status) {
+    const la = (a.years[a.years.length - 1] || {}).lasts_years, lb = (b.years[b.years.length - 1] || {}).lasts_years, yrs = v => v >= 60 ? '60+' : (v || 0).toFixed(1);
+    plan = `<div style="margin-top:4px">Plan (${esc(ch)}): <b style="color:${b.status.on_track ? 'var(--ok)' : 'var(--bad)'}">${b.status.on_track ? 'the capital lasts' : 'the capital does not last'}</b> · capital lasts ${yrs(la)} → <b>${yrs(lb)}</b> years · ${b.status.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(a.status.surplus))} → <b>${chf(Math.abs(b.status.surplus))}</b></div>`;
+  } else if (n && ch) plan = `<div class="small" style="margin-top:4px">Working out the effect on the plan…</div>`;
+  else if (n) plan = `<div class="small" style="margin-top:4px">No scenario is used in the plan yet (Pension page), so the plan does not change.</div>`;
+  return `<div class="card" id="ceBar" style="position:sticky;top:var(--hdr,72px);z-index:15;border-color:#5A4A1F;background:#211C10;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:260px">${n ? `<b>${n} change${n > 1 ? 's' : ''} not saved yet</b> <span class="small">Net Income required ${diffs || 'unchanged'}</span>${plan}` : ''}${CE.err ? `<div style="color:var(--bad);margin-top:4px">${esc(CE.err)}</div>` : ''}</div>
+    ${n ? `<button class="btn" id="ceDiscard" title="Undo all changes on screen: back to the amounts in the spreadsheet">Reset to spreadsheet values</button><button class="btn" id="ceSave" style="background:var(--blue);border-color:var(--blue)" ${CE.busy ? 'disabled' : ''}>${CE.busy ? 'Saving…' : 'Save to ' + esc(c.file)}</button>` : ''}</div>`;
+}
+function coItems(g) {
+  const pm = it => `<span style="white-space:nowrap"><button class="pm" data-ce="${esc(it.key)}" data-d="-1" title="−${ceStep(it.amount)}">−</button><span ${it.edited ? `style="color:var(--warn);font-weight:700" title="saved: ${it.currency} ${n0(it.orig)}"` : ''}>${it.currency} ${n0(it.amount)}</span><button class="pm" data-ce="${esc(it.key)}" data-d="1" title="+${ceStep(it.amount)}">+</button></span>`;
+  return `<table><thead><tr><th class="l">Item</th><th>Amount</th><th class="l">Per</th><th>Times a year</th><th>A year</th><th>CHF a year</th><th class="l"></th></tr></thead><tbody>
+    ${g.items.map(it => `<tr><td class="l">${esc(it.item)}</td><td>${it.key ? pm(it) : it.currency + ' ' + n0(it.amount)}</td><td class="l">${esc(it.per)}</td>
+      <td title="${esc(it.times_label)}">${Math.round(it.times * 10) / 10}</td><td>${it.currency} ${n0(it.own)}</td><td><b>${n0(it.chf)}</b></td>
+      <td class="l" style="white-space:normal;min-width:260px">${it.status ? `<span class="tag ${it.status === 'added' ? 't-ok' : 't-warn'}">${esc(it.status)}</span> ` : ''}<span class="small">${esc(it.note)}</span></td></tr>`).join('')}</tbody></table>`;
+}
+function coTax(t, i) {
+  if (!t || !t.sections || !t.sections.length) return '<div class="small">No tax rules for this sheet.</div>';
+  const parts = t.parts.filter(p => Math.abs(p.chf) > 0.5);
+  return `<table style="max-width:560px"><tbody>${parts.map(p => `<tr><td class="l">${esc(p.name)}</td><td>${n0(p.chf)}</td></tr>`).join('')}
+      <tr><td class="l"><b>Total</b></td><td><b>${n0(t.total_chf)}</b></td></tr></tbody></table>
+    ${t.sections.map((s, k) => coDet(`co-${i}-tx-${k}`, `How it's calculated${t.sections.length > 1 ? ': ' + esc(s.title) : ''} <span class="small">(${t.ccy})</span>`,
+      `<table><tbody>${s.lines.map(l => `<tr style="${l.strong ? 'font-weight:700' : ''}"><td class="l">${esc(l.label)}</td><td>${l.value == null ? '' : n0(l.value)}</td>
+        <td class="l small" style="white-space:normal">${esc(l.how)}</td></tr>`).join('')}</tbody></table>`)).join('')}`;
+}
+function coScen(d) { const c = d.cost; return c && c.found ? c.scenarios : []; }
+function pFExpenses(d) {
+  const c = d.cost, head = `${envBanner()}${errors(d)}`;
+  if (!c || !c.found) return head + `<div class="card"><h2>Expenses forecast</h2><div class="sub" style="margin-top:6px">No <b>Cost of Living.xlsx</b> in data\\${esc(d.env)}\\pension. Copy the one from data\\dev\\pension there and put in your own figures.</div></div>`;
+  const S = ceView(c), best = Math.min(...S.map(s => s.expenses_chf)), vmax = Math.max(...S.map(s => s.expenses_chf));
+  const rates = Object.entries(c.fx).filter(([k]) => k !== 'CHF').map(([k, v]) => `${k} ${v.toFixed(4)}`).join(' · ');
+  const cards = S.map((s, i) => `<div class="card" style="cursor:pointer;display:flex;flex-direction:column;gap:10px;${Math.abs(s.expenses_chf - best) < 1 ? 'border-color:#2F6B55' : ''}" data-co-go="${i}" title="Show the detail">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(s.sheet)}</b>${Math.abs(s.expenses_chf - best) < 1 ? '<span class="tag t-ok">lowest</span>' : `<span class="small">+${n0(s.expenses_chf - best)}</span>`}</div>
+      <div class="small" style="min-height:32px">${esc(coShort(s.title))}</div>
+      <div><b>Net Income required</b><div class="mono" style="font-size:28px;font-weight:700">CHF ${n0(s.expenses_chf)}</div><span class="small">a year · CHF ${n0(s.expenses_chf / 12)} a month</span></div>
+      <div class="bar" style="height:10px"><div style="width:${s.expenses_chf / vmax * 100}%;height:100%;background:#5B8DEF"></div></div>
+      <table><tbody>${s.groups.map(g => `<tr><td class="l">${esc(g.name.split(' – ')[0])}<span class="small">${g.name.includes(' – ') ? ' · ' + esc(g.name.split(' – ')[1]) : ''}</span></td><td>${n0(g.chf)}</td></tr>`).join('')}
+        <tr><td class="l">Contingency ${s.contingency_pct.toFixed(0)}%</td><td>${n0(s.contingency_chf)}</td></tr></tbody></table>
+      ${(s.income || []).length ? `<div class="small" style="border-top:1px solid var(--line2);padding-top:6px">Other income (not an expense, counted on the Pension page): ${s.income.map(o => `${esc(o.item)} ${o.currency} ${n0(o.amount * o.times)}`).join(', ')}</div>` : ''}</div>`).join('');
+  const detail = S.map((s, i) => {
+    const groups = s.groups.map((g, k) => coDet(`co-${i}-g-${k}`, `${esc(g.name)} <span class="mono" style="float:right">${n0(g.chf)}</span>`, coItems(g))).join('');
+    return coDet(`co-s-${i}`, `<b>${esc(s.sheet)}</b> · ${esc(coShort(s.title))} <span style="float:right">Net Income required <b class="mono">CHF ${n0(s.expenses_chf)}</b></span>`,
+      `<div class="small" style="margin-bottom:6px">${s.inputs.map(x => `${esc(x.label)}: <b>${x.value}</b>`).join(' · ')}${s.added || s.changed ? ` · ${s.added} added, ${s.changed} changed by the review` : ''}</div>${groups}
+       <table style="margin-top:6px"><tbody><tr><td class="l">Subtotal</td><td>${n0(s.subtotal_chf)}</td></tr><tr><td class="l">Contingency ${s.contingency_pct.toFixed(0)}%</td><td>${n0(s.contingency_chf)}</td></tr>
+       <tr><td class="l"><b>Net Income required</b></td><td><b>${n0(s.expenses_chf)}</b></td></tr></tbody></table>`, 'co-top');
+  }).join('');
+  return `${head}
+  <div class="card"><h2>Expenses forecast</h2><div class="sub">What each way of living costs a year in today's money, after tax: the <b>Net Income required</b>. From ${esc(c.file)} · rates ${rates}. Taxes and the Gross Income needed are on the <span class="link" data-go="pension">Pension</span> page.</div></div>
+  ${ceBar(c, S)}
+  <div class="g3">${cards}</div>
+  <div class="card" style="display:flex;flex-direction:column;gap:8px"><h2>Detail</h2><div class="sub">Open a scenario, then a group. Adjust an amount with − and + (steps of 10, or 100 from 1,000 up); the totals follow at once. <b>Reset to spreadsheet values</b> undoes them; <b>Save</b> writes them into ${esc(c.file)} (the previous version is kept as "${esc(c.file.replace('.xlsx', ''))}.before_last_save.xlsx"). The Pension page's taxes update after saving.</div>${detail}</div>`;
+}
+function fcPicker(d) {
+  const F = d.forecast || {}, opts = F.options || [];
+  if (!opts.length) return '';
+  return `<div class="seg" role="group" aria-label="Scenario">${opts.map(n => `<button data-fc-pick="${esc(n)}" class="${F.choice === n ? 'on' : ''}">${esc(n)}</button>`).join('')}<button data-fc-pick="" class="${F.choice ? '' : 'on'}" title="Settings → Annual_Spending_Plan">Settings</button></div>`;
+}
+function fcTable(d, pickable) {
+  const c = d.cost, F = d.forecast || {}; if (!c || !c.found || !c.periods || !c.periods.length) return '';
+  const P = c.periods, hasO = c.scenarios.some(s => s.other_income_chf);
+  return `<div class="scroll"><table><thead><tr><th class="l" rowspan="2">Scenario</th><th rowspan="2">Net Income<br>required</th>${hasO ? '<th rowspan="2">Other<br>income</th>' : ''}${P.map(p => `<th colspan="2" style="text-align:center">${esc(p.label)}</th>`).join('')}<th rowspan="2"></th></tr>
+    <tr>${P.map(() => '<th>Taxes</th><th>Gross Income needed</th>').join('')}</tr></thead><tbody>
+    ${c.scenarios.map(s => `<tr style="${F.choice === s.sheet ? 'background:#16203F' : ''}"><td class="l" title="${esc(coShort(s.title))}"><b>${esc(s.sheet)}</b></td><td>${n0(s.expenses_chf)}</td>${hasO ? `<td>${s.other_income_chf ? n0(s.other_income_chf) : '–'}</td>` : ''}
+      ${s.by_period.map(b => `<td>${n0(b.tax.total_chf)}</td><td><b>${n0(b.gross_chf)}</b></td>`).join('')}
+      <td>${F.choice === s.sheet ? '<span class="tag t-ok">used in the plan</span>' : pickable ? `<button class="btn" data-fc-pick="${esc(s.sheet)}">Use</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function pFPension(d) {
+  const x = pensionParts(d), c = d.cost, F = d.forecast || {};
+  if (!x) return envBanner() + errors(d) + '<div class="card">No pension data.</div>';
+  const p = x.p, i = c && c.found ? c.scenarios.findIndex(s => s.sheet === F.choice) : -1, s = i >= 0 ? c.scenarios[i] : null;
+  let sel = '';
+  if (s) {
+    sel = s.by_period.map(b => coDet(`fp-${i}-${b.year}`, `${esc(b.label)}: Net Income required ${n0(s.expenses_chf)} + taxes ${n0(b.tax.total_chf)} = <b>Gross Income needed CHF ${n0(b.gross_chf)}</b><span class="small" style="float:right">pensions ${n0(b.pensions_chf)}${b.other_income_chf ? ' · other income ' + n0(b.other_income_chf) : ''} · from capital ${n0(b.from_capital_chf)}</span>`,
+      coTax(b.tax, `${i}-${b.year}`) + coDet(`fp-${i}-${b.year}-pen`, `Pensions paid <span class="mono" style="float:right">CHF ${n0(b.pensions_chf)}</span>`,
+        `<table style="max-width:560px"><tbody>${b.pensions.map(q => `<tr><td class="l">${esc(q.name)}</td><td>${n0(q.chf)}</td></tr>`).join('') || '<tr><td class="l small">none</td></tr>'}</tbody></table>`))).join('');
+  }
+  const params = s ? coDet(`fp-${i}-params`, 'Parameters used', fcParams(c, s)) : '';
+  const cap = c && c.capital ? `Taxes use your pensions and the capital at the end of ${c.capital.from_year || p.latest_year}: Swiss Portfolio ${chf(c.capital.managed)} + UK funds ${chf(c.capital.reserve)}, paying ${c.settings.Investment_Income_pct}% a year (Locked Account ${chf(c.capital.locked)} not taxed until paid out). Your choices: 'Tax settings' sheet of ${esc(c.file)}.` : '';
+  return `${envBanner()}${errors(d)}
+  <div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><h2>Which way of living is the plan based on?</h2>
+    <div class="sub">The plan spends the chosen scenario's <b>Gross Income needed</b> = Net Income required (Expenses page) + the taxes of that way of living. Now: <b>${spendText(p)}</b>.</div></div>${fcPicker(d)}</div>
+    ${fcTable(d, true)}${sel ? `<div><b style="font-size:14px">${esc(s.sheet)}: taxes, step by step</b>${sel}${params}</div>` : (F.options && F.options.length ? '<div class="small">No scenario chosen: the plan uses Settings → Annual_Spending_Plan.</div>' : '')}
+    <div class="small">${cap}</div></div>
+  ${x.head}${x.start}${x.pensions}
+  ${pScenarios(d, true)}`;
+}
+function fcParams(c, s) {             // every input and rule the tax of this scenario uses
+  const st = c.settings, cap = c.capital || {}, where = s.where, row = (a, b) => `<tr><td class="l">${esc(a)}</td><td class="l" style="white-space:normal">${b}</td></tr>`;
+  const pn = c.person_names || {1: 'Person 1', 2: 'Person 2'}, lab = k => k === 'Person1_Capital_Share_pct' ? `Capital share of ${pn[1]} % (${pn[2]}: the rest)` : k.replace(/_/g, ' ');
+  const used = {uk: ['Investment_Income_pct', 'UK_Gain_Share_pct', 'Person1_Capital_Share_pct'], gr: ['Investment_Income_pct', 'Person1_Capital_Share_pct', 'GR_Flat_Tax_Regime'],
+    ch: ['Investment_Income_pct', 'CH_Commune_pct', 'CH_Church_pct', 'CH_AHV_CHF_per_year', 'CH_AHV_Last_Year', 'CH_Fed_Married_Deduction', 'CH_Wealth_Tax_Free']}[where] || [];
+  const tbl = rows => `<table style="margin:4px 0 10px"><tbody>${rows.join('')}</tbody></table>`;
+  return `<b>Your pensions</b> <span class="small">(Pensions sheet of the pension plan)</span>
+    <table style="margin:4px 0 10px"><thead><tr><th class="l">Pension</th><th>A year</th><th>CHF</th><th class="l">Starts</th><th>Person</th></tr></thead><tbody>
+    ${(c.pensions || []).map(p => `<tr><td class="l">${esc(p.name)}</td><td>${p.currency} ${n0(p.amount)}</td><td>${n0(p.chf)}</td><td class="l">${p.start ? p.start.split('-').reverse().join('.') : 'from the start'}</td><td>${esc(p.person)}</td></tr>`).join('')}</tbody></table>
+    ${(s.income || []).length ? `<b>Other income</b> <span class="small">(scenario sheet)</span>${tbl(s.income.map(o => row(o.item, `${o.currency} ${n0(o.amount * o.times)} = CHF ${n0(o.chf)}`)))}` : ''}
+    <b>Capital</b> <span class="small">(end of ${cap.from_year || ''})</span>${tbl([row('Swiss Portfolio', 'CHF ' + n0(cap.managed)), row('UK funds', 'CHF ' + n0(cap.reserve)), row('Taxable capital', 'CHF ' + n0(cap.taxable)), row('Swiss Locked Account', 'CHF ' + n0(cap.locked) + ' (not taxed until paid out)'), row('Investment income', 'CHF ' + n0(cap.investment_income) + ' a year')])}
+    <b>Your tax settings</b> <span class="small">('Tax settings' sheet of ${esc(c.file)})</span>${tbl(used.map(k => row(lab(k), esc(st[k] == null || st[k] === '' ? '–' : st[k]))))}
+    <b>Exchange rates</b>${tbl(Object.entries(c.fx).filter(([k]) => k !== 'CHF').map(([k, v]) => row('CHF per ' + k, v.toFixed(4) + (c.fx_source && c.fx_source[k] ? ' (' + esc(c.fx_source[k]) + ')' : ''))))}
+    <b>Tax rules 2026</b>${tbl(((c.rules || {})[where] || []).map(([a, b]) => row(a, esc(b))))}`;
+}
+function pFOverview(d) {
+  const p = d.pension, F = d.forecast || {}, c = d.cost;
+  if (!p) return envBanner() + errors(d) + '<div class="card">No pension data yet.</div>';
+  const s = p.status || {}, last = p.years[p.years.length - 1] || {}, sc = c && c.found ? c.scenarios.find(x => x.sheet === F.choice) : null;
+  const b0 = sc ? sc.by_period[0] : null;
+  const gross = b0 ? b0.gross_chf : p.settings.Annual_Spending_Plan, pens = b0 ? b0.pensions_chf : null;
+  const dd = v => v ? String(v).slice(0, 10).split('-').reverse().join('.') : '';
+  const dates = [[`01.01.${p.start_year + 1}`, 'Plan starts: first year of withdrawals']]
+    .concat((p.pensions || []).filter(q => q.start).map(q => [dd(q.start), `${q.name} starts`]))
+    .concat(p.scenario && p.scenario.locked && p.scenario.locked.until ? [[dd(p.scenario.locked.until), `${(p.scenario.locked.names || []).join(', ') || 'Locked account'} can be paid out (taxed, then into the Swiss Portfolio)`]] : [])
+    .concat([[String(p.end_year), `End of the plan (${p.settings.Horizon_Years} years)`]]);
+  const todo = [];
+  if (!F.choice) todo.push(F.options && F.options.length ? 'Choose the scenario the plan is based on (Pension page).' : `Put Cost of Living.xlsx into data\\${d.env}\\pension to compare scenarios.`);
+  if (!p.start_frozen_on) todo.push('The start is provisional: freeze it when the pension starts (command pane → Freeze the start).');
+  (p.pension_warnings || []).forEach(w => todo.push(w));
+  Object.keys(d.errors || {}).forEach(k => todo.push(`Problem with ${k}: see the message at the top.`));
+  return `${envBanner()}${errors(d)}
+  <div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
+    <div class="big">${sc ? esc(sc.sheet) + ': ' : ''}${s.on_track ? 'the capital lasts' : 'the capital does not last'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus || 0))}</div>
+    <div class="sub">${sc ? esc(coShort(sc.title)) + '. ' : 'Spending from the Settings. '}Plan to ${p.end_year}, capital at the end of ${s.year} against what is required.</div></div></div>
+  <div class="g4">
+    <div class="kpi"><div class="small">Gross Income needed a year${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${chf(gross)}</div>${sc && sc.by_period.length > 1 ? `<div class="small">${sc.by_period.slice(1).map(b => esc(b.label) + ': ' + chf(b.gross_chf)).join(' · ')}</div>` : ''}</div>
+    <div class="kpi"><div class="small">Covered by pensions${b0 && b0.other_income_chf ? ' + other income' : ''}${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${pens == null ? '–' : chf(pens + (b0.other_income_chf || 0))}</div>${pens == null ? '' : `<div class="small">from capital ${chf(b0.from_capital_chf)}</div>`}</div>
+    <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
+    <div class="kpi"><div class="small">Spending the capital supports</div><div class="v">${last.sustainable_spend_today ? chf(last.sustainable_spend_today) : '–'}</div><div class="small">a year, today's CHF, with the pensions</div></div></div>
+  ${c && c.found ? `<div class="card" style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>The scenarios</h2><span class="link" data-go="pension">Pension →</span></div>${fcTable(d, true)}</div>` : ''}
+  <div class="g2"><div class="card"><h2>Key dates</h2><table style="margin-top:6px"><tbody>${dates.map(([a, b]) => `<tr><td class="l mono" style="width:110px;vertical-align:top">${esc(a)}</td><td class="l" style="white-space:normal">${esc(b)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="card"><h2>To do</h2>${todo.length ? `<ul style="margin:8px 0 0 18px;padding:0">${todo.map(t => `<li style="margin:4px 0">${esc(t)}</li>`).join('')}</ul>` : '<div class="sub" style="margin-top:6px">Nothing open.</div>'}</div></div>`;
+}
+
 function pensionsCard(p) {
   const cp = p.cash_plan || [], xs = cp.map(c => c.year), fx = p.plan_fx || {}, src = p.plan_fx_source || {};
   const used = [...new Set((p.pensions || []).map(x => x.currency).filter(c => c !== 'CHF'))];
@@ -395,12 +733,12 @@ function buckets(p) {
     const band_ = k === 'Gold' && tg ? `<div title="gold band: no rebalancing inside" style="position:absolute;left:8%;right:8%;top:${Y(band[1])}px;height:${Y(band[0]) - Y(band[1])}px;background:rgba(255,211,107,.10);border:1px dashed rgba(255,211,107,.35)"></div>` : '';
     return `<div style="position:relative;height:${H}px">${band_}
       ${(() => { const lo = (part[k] || {}).others || 0, mn = now - lo;
-        return `<div title="${esc(pl.pots ? pl.pots.join(', ') : 'managed')}: ${chf(mn)}" style="position:absolute;left:14%;width:34%;bottom:0;height:${H - Y(mn)}px;background:${C[stt]};border-radius:${lo > 0.5 ? '0' : '6px 6px 0 0'}"></div>`
-          + (lo > 0.5 ? `<div title="${esc(lockedNames.join(', '))}: ${chf(lo)}" style="position:absolute;left:14%;width:34%;bottom:${H - Y(mn)}px;height:${Y(mn) - Y(now)}px;background:${LC};border-radius:6px 6px 0 0;border-bottom:2px solid #0B1020"></div>` : ''); })()}
+        return (lo > 0.5 ? `<div title="${esc(lockedNames.join(', '))}: ${chf(lo)}" style="position:absolute;left:14%;width:34%;bottom:0;height:${H - Y(lo)}px;background:${LC}"></div>` : '')
+          + `<div title="${esc(pl.pots ? pl.pots.join(', ') : 'managed')}: ${chf(mn)}" style="position:absolute;left:14%;width:34%;bottom:${H - Y(lo)}px;height:${Y(lo) - Y(now)}px;background:${C[stt]};border-radius:6px 6px 0 0;${lo > 0.5 ? 'border-bottom:2px solid #0B1020' : ''}"></div>`; })()}
       <span class="mono" style="position:absolute;left:4%;width:54%;text-align:center;top:${Math.max(Y(now) - 20, -18)}px;font-weight:700;color:${C[stt]}">${kfmt(now)}</span>
       ${(() => { const lo = (part[k] || {}).others || 0, ma = af - lo;
-        return `<div title="after the trades: ${chf(ma)}" style="position:absolute;left:52%;width:34%;bottom:0;height:${H - Y(ma)}px;background:repeating-linear-gradient(135deg,rgba(91,141,239,.28) 0 6px,rgba(91,141,239,.14) 6px 12px);border:1px dashed rgba(143,179,255,.55);border-bottom:0;border-radius:${lo > 0.5 ? '0' : '6px 6px 0 0'}"></div>`
-          + (lo > 0.5 ? `<div title="${esc(lockedNames.join(', '))}: ${chf(lo)}" style="position:absolute;left:52%;width:34%;bottom:${H - Y(ma)}px;height:${Y(ma) - Y(af)}px;background:repeating-linear-gradient(135deg,rgba(167,139,250,.32) 0 6px,rgba(167,139,250,.16) 6px 12px);border:1px dashed rgba(167,139,250,.6);border-bottom:0;border-radius:6px 6px 0 0"></div>` : ''); })()}
+        return (lo > 0.5 ? `<div title="${esc(lockedNames.join(', '))}: ${chf(lo)}" style="position:absolute;left:52%;width:34%;bottom:0;height:${H - Y(lo)}px;background:repeating-linear-gradient(135deg,rgba(167,139,250,.32) 0 6px,rgba(167,139,250,.16) 6px 12px);border:1px dashed rgba(167,139,250,.6);border-bottom:0"></div>` : '')
+          + `<div title="after the trades: ${chf(ma)}" style="position:absolute;left:52%;width:34%;bottom:${H - Y(lo)}px;height:${Y(lo) - Y(af)}px;background:repeating-linear-gradient(135deg,rgba(91,141,239,.28) 0 6px,rgba(91,141,239,.14) 6px 12px);border:1px dashed rgba(143,179,255,.55);border-bottom:0;border-radius:6px 6px 0 0"></div>`; })()}
       <span class="mono" style="position:absolute;left:46%;width:46%;text-align:center;top:${Math.max(Y(af) - 20, -18)}px;font-weight:600;color:rgba(143,179,255,.7)">${kfmt(af)}</span>
       ${tg ? `<div title="target: ${chf(tg)}" style="position:absolute;left:6%;right:6%;top:${Y(tg)}px;border-top:2px solid #F2F5FF;z-index:2"></div>` : ''}</div>`; }).join('');
   const labels = ks.map(k => { const stt = state(k), d = (b[k] || 0) - (t[k] || 0);
@@ -528,19 +866,51 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({})); return {status: r.status, j};
 }
+let pvTimer = null, pvSeq = 0;
+function pmSel(b) { return b ? `button.pm[data-ce="${CSS.escape(b.dataset.ce)}"][data-d="${b.dataset.d}"]` : null; }
+function firstVisiblePm() { return [...document.querySelectorAll('button.pm')].find(b => { const r = b.getBoundingClientRect(); return r.top > (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hdr')) || 72) && r.bottom < innerHeight; }); }
+function keepAt(sel, fn) {             // redraw without the page moving: the given button stays where it is on screen
+  const el = sel && document.querySelector(sel), before = el ? el.getBoundingClientRect().top : null, y = window.scrollY;
+  fn();
+  const el2 = sel && document.querySelector(sel);
+  if (before != null && el2) window.scrollBy(0, el2.getBoundingClientRect().top - before); else window.scrollTo(0, y);
+}
+function askPreview() {                // recalculate everything with the unsaved amounts (nothing is written)
+  clearTimeout(pvTimer);
+  if (!Object.keys(CE.edits).length) return;
+  pvTimer = setTimeout(async () => {
+    const seq = ++pvSeq, changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
+    const r = await api('/api/preview', {env: S.env, year: S.year, changes});
+    if (seq !== pvSeq || r.status !== 200 || !Object.keys(CE.edits).length) return;
+    S.preview = r.j;
+    if (S.mode === 'f' && S.tab === 'expenses') { const bar = document.getElementById('ceBar'); if (bar) keepAt(CE.last || pmSel(firstVisiblePm()), () => { bar.outerHTML = ceBar(S.data.cost, ceView(S.data.cost)); }); }
+    else render();
+  }, 350);
+}
 async function load() {
   const r = await api('/api/data?env=' + S.env + (S.year ? '&year=' + S.year : ''));
   if (r.status === 401) { S.env = 'dev'; setEnvButtons(); askLogin(r.j.password_set); return load(); }
   if (r.status !== 200) { document.getElementById('main').innerHTML = `<div class="err">${esc(r.j.error || 'Could not load the data')}</div>`; return; }
-  S.data = r.j; render();
+  S.data = r.j; if (Object.keys(CE.edits).length) askPreview(); render();
+}
+function routeFromHash() {               // #f/pension, #t/expenses ... (old links still work)
+  const h = location.hash.slice(1), old = {pension: 't/pension', expenses: 't/expenses', scenarios: 'f/pension', cost: 'f/expenses', overview: 'f/overview'};
+  const [mode, tab] = (old[h] || h || 'f/overview').split('/');
+  return {mode: mode === 't' ? 't' : 'f', tab: ['overview', 'expenses', 'pension'].includes(tab) ? tab : 'overview'};
 }
 function render() {
-  const d = S.data, m = document.getElementById('main'); if (!d) return;
+  const saved = S.data, m = document.getElementById('main'); if (!saved) return;
+  const pv = Object.keys(CE.edits).length && S.preview && CE.env === S.env;
+  const d = pv && S.mode === 'f' && S.tab !== 'expenses' ? S.preview : saved;
+  S.pvShown = d !== saved;
+  document.documentElement.style.setProperty('--hdr', (document.querySelector('header').offsetHeight + 8) + 'px');
   for (const k in CH) delete CH[k];
-  m.innerHTML = S.tab === 'pension' ? pPension(d) : S.tab === 'expenses' ? pExpenses(d) : pOverview(d);
+  m.innerHTML = S.mode === 'f' ? (S.tab === 'pension' ? pFPension(d) : S.tab === 'expenses' ? pFExpenses(d) : pFOverview(d))
+    : (S.tab === 'pension' ? pTPension(d) : S.tab === 'expenses' ? pExpenses(d) : pOverview(d));
+  if (S.mode === 'f' && S.tab === 'pension') scnUpdate();
   const yrs = d.expense_years || [];
-  document.getElementById('yearPick').innerHTML = yrs.length > 1 ? `<select id="yearSel" aria-label="Expense year">${yrs.map(y => `<option ${d.expenses && d.expenses.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>` : (d.expenses ? `<span class="small">Expenses ${d.expenses.year}</span>` : '');
-  document.title = (S.env === 'prod' ? 'PROD · ' : 'DEV · ') + 'Pension & expenses';
+  document.getElementById('yearPick').innerHTML = S.mode !== 't' ? '' : yrs.length > 1 ? `<select id="yearSel" aria-label="Expense year">${yrs.map(y => `<option ${d.expenses && d.expenses.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>` : (d.expenses ? `<span class="small">Expenses ${d.expenses.year}</span>` : '');
+  document.title = (S.env === 'prod' ? 'PROD · ' : 'DEV · ') + (S.mode === 'f' ? 'Forecast' : 'Tracking');
 }
 function setEnvButtons() { loadCommands(); document.getElementById('envDev').classList.toggle('on', S.env === 'dev'); document.getElementById('envProd').classList.toggle('on', S.env === 'prod'); document.getElementById('envProd').textContent = S.env === 'prod' ? 'Prod 🔓' : 'Prod 🔒'; }
 function askLogin(isSet) {
@@ -553,8 +923,30 @@ async function doLogin() {
   else document.getElementById('loginMsg').textContent = r.j.error || 'Wrong password';
 }
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,[data-go]'); if (!t) return;
+  const t = e.target.closest('button,[data-go],[data-co-go]'); if (!t) return;
   if (t.dataset.run) return runCmd(t.dataset.run);
+  if (t.dataset.ce) {
+    const c = S.data.cost, [sh, row] = t.dataset.ce.split('|'), sc = c.scenarios.find(x => x.sheet === sh);
+    const it = sc && sc.groups.flatMap(g => g.items).find(x => String(x.row) === row); if (!it) return;
+    const cur = t.dataset.ce in CE.edits ? CE.edits[t.dataset.ce] : it.amount, d = +t.dataset.d, step = ceStep(d < 0 ? Math.max(cur - 1, 0) : cur);
+    const v = Math.max(0, Math.round((cur + d * step) / step) * step);
+    if (Math.abs(v - it.amount) < 1e-9) delete CE.edits[t.dataset.ce]; else CE.edits[t.dataset.ce] = v;
+    S.preview = null; askPreview();
+    CE.err = ''; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
+    CE.last = pmSel(t); keepAt(CE.last, render); return;
+  }
+  if (t.id === 'ceDiscard') { CE.edits = {}; CE.err = ''; S.preview = null; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; }); keepAt(pmSel(firstVisiblePm()), render); CE.last = null; return; }
+  if (t.id === 'ceSave') {
+    const changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
+    document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
+    CE.busy = true; render();
+    const r = await api('/api/cost/save', {env: S.env, changes}); CE.busy = false;
+    if (r.j && r.j.ok) { CE.edits = {}; CE.err = ''; S.preview = null; await load(); } else { CE.err = (r.j && r.j.error) || 'Could not save'; render(); }
+    return;
+  }
+  if (t.dataset.coPer) { document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; }); CO.per = +t.dataset.coPer; render(); return; }
+  if (t.dataset.coGo) { const x = document.getElementById('co-s-' + t.dataset.coGo); if (x) { x.open = true; CO.open[x.id] = true; x.scrollIntoView({behavior: 'smooth', block: 'start'}); } return; }
+  if (t.dataset.preset) { Object.assign(SC, SCN_DEFAULT(), SCN_PRESETS[t.dataset.preset].set, {preset: t.dataset.preset}); render(); return; }
   if (t.dataset.copy) { const c = P.cmds.items.find(x => x.id === t.dataset.copy); try { await navigator.clipboard.writeText(c.cmd); } catch (er) {} P.copied = c.id; pane(); setTimeout(() => { P.copied = null; pane(); }, 1500); return; }
   if (t.dataset.grp) { P.open[t.dataset.grp] = P.open[t.dataset.grp] === false; pane(); return; }
   if (t.id === 'ptoggle') { P.closed = !P.closed; try { localStorage.setItem('ppt-pane', P.closed ? 'closed' : 'open'); } catch (er) {} pane(); return; }
@@ -562,7 +954,9 @@ document.addEventListener('click', async e => {
   if (t.id === 'dmin') { const d = document.getElementById('drawer'); d.classList.toggle('min'); t.textContent = d.classList.contains('min') ? 'Show output' : 'Hide output'; return; }
   if (t.id === 'dclose') { document.getElementById('drawer').classList.remove('show'); return; }
   if (t.id === 'dshow') { const d = document.getElementById('drawer'); d.classList.add('show'); d.classList.remove('min'); P.since = 0; return; }
-  if (t.dataset.tab || t.dataset.go) { S.tab = t.dataset.tab || t.dataset.go; history.replaceState(null, '', '#' + S.tab); navOn(); render(); scrollTo(0, 0); }
+  if (t.dataset.fcPick != null) { const r = await api('/api/forecast', {env: S.env, scenario: t.dataset.fcPick || null}); if (r.j && r.j.ok === false) { alert(r.j.error); return; } load(); return; }
+  if (t.dataset.mode) { S.mode = t.dataset.mode; history.replaceState(null, '', '#' + S.mode + '/' + S.tab); navOn(); render(); scrollTo(0, 0); return; }
+  if (t.dataset.tab || t.dataset.go) { S.tab = t.dataset.tab || t.dataset.go; history.replaceState(null, '', '#' + S.mode + '/' + S.tab); navOn(); render(); scrollTo(0, 0); }
   else if (t.dataset.env === 'dev') { if (S.env === 'prod') await api('/api/logout', {}); S.env = 'dev'; S.year = null; setEnvButtons(); load(); }
   else if (t.dataset.env === 'prod') { const s = await api('/api/status'); if (s.j.prod_unlocked) { S.env = 'prod'; S.year = null; setEnvButtons(); load(); } else askLogin(s.j.prod_password_set); }
   else if (t.id === 'reload') load();
@@ -570,8 +964,12 @@ document.addEventListener('click', async e => {
   else if (t.id === 'login') doLogin();
 });
 document.addEventListener('change', e => { if (e.target.id === 'yearSel') { S.year = e.target.value; load(); } });
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.scn; if (!k) return;
+  SC[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' || e.target.type === 'number' ? +e.target.value : e.target.value;
+  if (k === 'horizon') { SC.horizon = SCH = +e.target.value; render(); return; }
+  const o = document.getElementById('scv-' + k); if (o) o.textContent = scnFmt(k, SC[k]); SC.preset = ''; scnMarkPreset(); scnUpdate(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && document.getElementById('modal').style.display === 'flex') doLogin(); });
-function navOn() { document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab)); }
+function navOn() { document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab)); document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode)); }
 navOn();
 load();
 loadCommands();

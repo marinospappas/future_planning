@@ -116,7 +116,10 @@ PENSION_INSTR = [
     "Settings: the plan. Amounts in today's francs; the dashboard adds inflation for later years.",
     "Pensions: one line per pension with its NAME, currency (CHF, EUR or GBP), yearly amount in today's money of "
     "that currency, and the date it starts (blank = from the start of the plan). End_Date is optional. "
-    "Inflation_Linked = Yes if the pension rises with inflation, No if it stays the same. The names appear on the dashboard.",
+    "Inflation_Linked = Yes if the pension rises with inflation, No if it stays the same. Person = who receives the "
+    "pension: your initials (e.g. M or E) or 1 and 2, at most two people (each spouse is taxed separately in the UK and "
+    "in Greece, so this matters for the tax estimate). "
+    "The names appear on the dashboard.",
     "Start (START HERE): the value of each item at 31 Dec of Plan_Start_Year, in its Currency. Kind = Hold: not "
     "managed by the plan (the UK funds): a reserve for the very end - counted in the total capital and the verdict, but not in the buckets, the yearly cash/bond buffer or the gold target, and never traded. Kind = "
     "Pension (taxed): Swiss pension capital (2nd pillar) and 3rd pillar - all of them are added together and the "
@@ -159,9 +162,9 @@ def pension_workbook(path, example):
         row[0].font = NOTE
 
     amounts = {"Swiss Pension": 18000, "UK Pension 1": 14000, "UK Pension 2": 9000, "Greek Pension": 8400} if example else {}
-    ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note"],
-               [[n, c, amounts.get(n), d, None, l, note] for n, c, d, l, note in PENSIONS],
-               {"Pension": 24, "Annual_Amount": 15, "Note": 40}, {"Annual_Amount": CHF})
+    ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note", "Person"],
+               [[n, c, amounts.get(n), d, None, l, note, 1] for n, c, d, l, note in PENSIONS],
+               {"Pension": 24, "Annual_Amount": 15, "Note": 40, "Person": 9}, {"Annual_Amount": CHF})
     for row in ws.iter_rows(min_row=2):
         row[3].number_format = row[4].number_format = "dd.mm.yyyy"
     _dropdown(ws, '"CHF,EUR,GBP"', "B2:B50", "Currency", "CHF, EUR or GBP")

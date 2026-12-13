@@ -33,6 +33,7 @@ TEMPLATES = ROOT / "templates"
 DATA = ROOT / "data"
 ENVS = ("dev", "prod")
 PENSION_FILE = "pension_plan.xlsx"
+COST_FILE = "Cost of Living.xlsx"
 
 
 def data_dir(env, area):
@@ -46,6 +47,10 @@ def data_dir(env, area):
 
 def pension_file(env):
     return data_dir(env, "pension") / PENSION_FILE
+
+
+def cost_file(env):
+    return data_dir(env, "pension") / COST_FILE
 
 
 def expense_files(env):

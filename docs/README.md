@@ -114,7 +114,23 @@ Close the workbook in Excel before running a command that changes it.
 
 Both save a backup first and never overwrite anything (prod by default, `--env dev` for dev).
 
-## Exchange rates
+## The Scenarios page
+
+A 5-year projection from the latest year end (or from the start state before the first year end).
+Each year follows the plan's rules: January refill (decided on the previous year's shares return),
+that year's withdrawal (spending minus pensions) from cash, then the year's returns.
+The pensions from 1.1.2030 start on their dates; the Swiss Locked Account opens in its unlock year,
+is taxed with the Solothurn tariff and goes into the Swiss shares.
+
+- Sliders: spending vs plan, returns on shares / bonds / gold / cash, inflation, pound and euro vs the franc,
+  a delay to the 2030 pensions, a market shock in year 1 or 2, and whether the locked account opens.
+- Presets: Base, Bad start, Two bad years, Low returns, Spend +15%, Pensions 1 year late.
+- Shaded years = the focus years (before the pensions start and the locked account opens).
+- Dashed line = the base case, to compare. Warnings: cash ran short, shares sold after a fall,
+  below the safety floor, capital ran out.
+- Year 1 of the base case gives the same trades as the action plan on the pension page.
+- Nothing is saved: the sliders only change what is shown. The returns are assumptions, not forecasts.
+
 
 EUR and GBP amounts are converted to CHF at the rate of the expense's own date (or the last trading
 day before it), from the markets project's daily rates file:

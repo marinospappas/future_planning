@@ -129,7 +129,21 @@ def _pensions(path, s, plan_fx):
                         "amount": num(r["Annual_Amount"], 0),
                         "start": to_date(r.get("Start_Date")), "end": to_date(r.get("End_Date")),
                         "linked": _yes(r.get("Inflation_Linked")),
-                        "note": "" if blank(r.get("Note")) else str(r.get("Note"))})
+                        "note": "" if blank(r.get("Note")) else str(r.get("Note")),
+                        "person_label": None if "Person" not in df.columns or blank(r.get("Person"))
+                        else str(r.get("Person")).strip().removesuffix(".0")})
+    # Person: initials (M, E ...) or 1/2. Two people at most; 1/2 keep their meaning, initials count in the
+    # order they first appear (the first is person 1). Blank = person 1.
+    labels = []
+    for p in out:
+        lb = p["person_label"]
+        if lb and lb not in ("1", "2") and lb not in labels:
+            labels.append(lb)
+    if len(labels) > 2:
+        raise SheetError(f"{path.name}, Pensions: Person must name at most two people (found {', '.join(labels)})")
+    for p in out:
+        lb = p["person_label"]
+        p["person"] = (int(lb) if lb in ("1", "2") else labels.index(lb) + 1 if lb else 1) if "Person" in df.columns else None
     if s["Annual_Income"]:
         out.append({"name": "Other income (Settings)", "currency": "CHF", "amount": s["Annual_Income"],
                     "start": None, "end": None, "linked": True, "note": "Annual_Income in Settings"})
@@ -196,8 +210,14 @@ def _pots(path, names_in_capital):
     return pots
 
 
-def load(path, expenses_by_year=None):
+def load(path, expenses_by_year=None, spending_plan=None):
+    """spending_plan: {"source": name, "steps": [[year, CHF a year in today's money], ...]} replaces
+    Settings → Annual_Spending_Plan (used for the scenario chosen on the forecast's pension page)."""
     s = _settings(path)
+    steps = sorted((int(y), float(v)) for y, v in (spending_plan or {}).get("steps", []) if v)
+    if steps:
+        s["Annual_Spending_Plan_Setting"] = s["Annual_Spending_Plan"]
+        s["Annual_Spending_Plan"] = steps[0][1]
     expenses_by_year = expenses_by_year or {}
     start, horizon = s["Plan_Start_Year"], int(s["Horizon_Years"])
     end = start + horizon
@@ -214,8 +234,17 @@ def load(path, expenses_by_year=None):
                 tot += p["chf_today"] * f * ((1 + infl) ** (y - start) if p["linked"] else 1.0)
         return tot
 
+    def spend_today(y):                       # planned spending in today's francs for year y
+        if not steps:
+            return s["Annual_Spending_Plan"]
+        v = steps[0][1]
+        for yy, vv in steps:
+            if yy <= y:
+                v = vv
+        return v
+
     def spending(y):
-        return s["Annual_Spending_Plan"] * (1 + infl) ** (y - start)
+        return spend_today(y) * (1 + infl) ** (y - start)
 
     def w_raw(y):                             # spending minus pensions in year y (negative = surplus income)
         return spending(y) - income(y)
@@ -437,6 +466,27 @@ def load(path, expenses_by_year=None):
                        "turnover_ok": (2 * proceeds <= s["Turnover_Multiple"] * base) if base else None,
                        "short_holdings": len(short), "holding_ok": not short})
 
+    # ------------------------------------------------------------- inputs for the 5-year scenarios (run in the page)
+    locked_pots = [r for r in pot_rows if r["locked"]]
+    locked_value = sum(r["value"] for r in locked_pots)
+    lock_until = min((r["locked_until"] for r in locked_pots if r["locked_until"]), default=None)
+    managed_now = {b: sum(h["value"] for h in hs_plan if h["bucket"] == b and h["pot"] in sellable_pots) for b in BUCKETS}
+    scenario = {
+        "from_year": latest, "plan_start": start, "managed": managed_now,
+        "locked": {"value": locked_value, "until": lock_until, "names": [r["name"] for r in locked_pots],
+                   "tax_rate": capital_tax(locked_value, s["Capital_Tax_Tariff"], s["Capital_Tax_pct"]) / locked_value
+                   if locked_value else 0.0},
+        "reserve": sum(h["value"] for h in hs if h["pot"] in reserve),
+        "spending_today": s["Annual_Spending_Plan"], "inflation_pct": s["Inflation_pct"],
+        "spending_steps": [[y, v] for y, v in steps],
+        "real_return_pct": s["Real_Return_pct"],
+        "pensions": [{"name": pn["name"], "currency": pn["currency"], "chf_today": pn["chf_today"],
+                      "start": pn["start"], "end": pn["end"], "linked": pn["linked"]} for pn in pensions],
+        "cash_years": s["Cash_Years"], "bond_years": s["Bond_Years"], "floor_years": s["Safety_Floor_Years"],
+        "gold_pct": s["Gold_pct"], "gold_band_pct": s["Gold_Band_pct"],
+        "last_growth_change": growth_change, "growth_start": g_start,
+    }
+
     last = years[-1] if years else None
     settings = {k: v for k, v in s.items() if not k.startswith("_")}
     return {
@@ -446,6 +496,9 @@ def load(path, expenses_by_year=None):
         "plan_path": plan_path, "required_path": req_path, "projection": proj_path, "cash_plan": cash_plan,
         "actual_path": [{"year": y, "value": actual[y]} for y in sorted(actual) if start <= y <= end],
         "end_value_projected": proj_path[-1]["value"], "end_value_today": end_today,
+        "scenario": scenario,
+        "spending_plan": {"source": (spending_plan or {}).get("source"), "steps": [[y, v] for y, v in steps]} if steps
+        else {"source": "Settings → Annual_Spending_Plan", "steps": [[start + 1, s["Annual_Spending_Plan"]]]},
         "pensions": pensions, "pension_warnings": _pension_warnings(pensions, s), "plan_fx": plan_fx, "plan_fx_source": plan_fx_src, "initial": initial,
         "unfilled": dict(unfilled), "start_frozen_on": s["_frozen"],
         "pots": pot_rows, "holdings": hs, "buckets": bucket, "plan_capital": plan_capital,

@@ -69,9 +69,9 @@ def upgrade(path):
             done.append(f"Settings: added {key}" + (f" = {val}" if val is not None else " (left blank: see its note)"))
 
     if "Pensions" not in wb.sheetnames:
-        ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note"],
-                   [[n, c, None, d, None, l, note] for n, c, d, l, note in PENSIONS],
-                   {"Pension": 24, "Annual_Amount": 15, "Note": 40}, {"Annual_Amount": CHF})
+        ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note", "Person"],
+                   [[n, c, None, d, None, l, note, 1] for n, c, d, l, note in PENSIONS],
+                   {"Pension": 24, "Annual_Amount": 15, "Note": 40, "Person": 9}, {"Annual_Amount": CHF})
         for row in ws.iter_rows(min_row=2):
             row[3].number_format = row[4].number_format = "dd.mm.yyyy"
         _dropdown(ws, '"CHF,EUR,GBP"', "B2:B50", "Currency", "CHF, EUR or GBP")
@@ -79,10 +79,22 @@ def upgrade(path):
         done.append("added the Pensions sheet (" + ", ".join(p[0] for p in PENSIONS) + "): fill in Annual_Amount")
     else:                                        # existing sheet: add template pensions it does not have yet
         ws = wb["Pensions"]
+        if add_column(ws, "Person", 9):
+            col = ws.cell(row=1, column=header(ws).index("Person") + 1).column_letter
+            for r in range(2, ws.max_row + 1):
+                if ws.cell(row=r, column=1).value:
+                    ws[f"{col}{r}"] = 1
+            done.append("Pensions: added the column Person (all set to 1): put who receives each pension - "
+                        "initials (e.g. M or E) or 1 and 2")
+        for dv in list(ws.data_validations.dataValidation):     # an earlier version allowed only 1 or 2
+            if str(dv.formula1) == '"1,2"':
+                ws.data_validations.dataValidation.remove(dv)
         names = {str(r[0].value).strip().lower() for r in ws.iter_rows(min_row=2) if r[0].value}
         for n, c, d, l, note in PENSIONS:
             if n.lower() not in names:
-                ws.append([n, c, None, d, None, l, note])
+                h = header(ws)
+                row = {"Pension": n, "Currency": c, "Start_Date": d, "Inflation_Linked": l, "Note": note, "Person": 1}
+                ws.append([row.get(col) for col in h])
                 r = ws.max_row
                 ws.cell(row=r, column=3).number_format = CHF
                 ws.cell(row=r, column=4).number_format = ws.cell(row=r, column=5).number_format = "dd.mm.yyyy"
