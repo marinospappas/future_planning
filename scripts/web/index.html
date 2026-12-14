@@ -129,7 +129,8 @@ function lineChart(series, xs, o) {
   let lo = Math.min(0, ...all), hi = Math.max(...all); const st = nice((hi - lo) || 1); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
   const n = xs.length, X = i => n < 2 ? 500 : i / (n - 1) * 1000, Y = v => H * (1 - (v - lo) / (hi - lo));
   let g = ''; for (let t = lo; t <= hi + st / 2; t += st) g += `<line x1="0" x2="1000" y1="${Y(t)}" y2="${Y(t)}" stroke="#1B2440" vector-effect="non-scaling-stroke"/>`;
-  series.forEach(s => { let d = '', pen = false; s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1) + ' '; pen = true; });
+  series.forEach(s => { let d = '', pen = false, py = 0; s.vals.forEach((v, i) => { if (v == null) { pen = false; return; }   // o.step: each value holds until the next point
+      d += (pen ? (o.step ? 'L' + X(i).toFixed(1) + ',' + py.toFixed(1) + ' L' : 'L') : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1) + ' '; pen = true; py = Y(v); });
     g += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="6 5"' : ''} vector-effect="non-scaling-stroke"/>`;
     if (s.dots) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="5" fill="${s.col}"/>`; }); });
   const yl = []; for (let t = lo; t <= hi + st / 2; t += st) yl.push(`<span class="small mono" style="position:absolute;right:calc(100% + 6px);top:${(Y(t) / H * 100).toFixed(2)}%;transform:translateY(-50%)">${t >= 1e6 ? (t / 1e6).toFixed(1) + 'M' : t >= 1e3 ? (t / 1e3).toFixed(0) + 'k' : t}</span>`);
@@ -484,7 +485,10 @@ function scnUpdate() {
     </div>
     <div class="card"><h2>The plan's capital at each year end</h2><div class="sub">Stacked: Swiss Locked Account at the bottom, then the Swiss Portfolio's shares, gold, bonds and cash. The UK reserve is not in the bars (kept for the very end). ⚠️ = a warning in that year (hover).</div>${scnChart(rows, base, focusTo)}</div>
     <div class="g2">
-      <div class="card"><h2>Money in and out</h2><div class="sub">Spending, pensions and what the capital has to pay each year (spending ${chf(SC.spend)} a year in today's CHF${Math.abs(SC.spend - Z.spending_today) > 1 ? ', plan ' + chf(Z.spending_today) : ''})</div><div style="height:12px"></div>
+      <div class="card"><h2>Money in and out</h2><div class="sub">Spending, pensions and what the capital has to pay each year (spending in today's CHF: ${(() => { const st = Z.spending_steps && Z.spending_steps.length ? Z.spending_steps : [[0, Z.spending_today]], f = SC.spend / st[0][1], last = ys.length ? ys[ys.length - 1].year : 0;
+          const txt = st.map((x, i) => chf(x[1] * f) + (st.length > 1 ? (i ? ' from ' + x[0] : ' until ' + (st[1][0] - 1)) : '')).join(', ');
+          const later = st.filter(x => x[0] > last && x[0] > (st[0][0] || 0));
+          return txt + (Math.abs(SC.spend - Z.spending_today) > 1 ? ` (slider: ${Math.round(f * 100)}% of the plan)` : '') + (later.length ? ` · <b>the change${later.length > 1 ? 's' : ''} in ${later.map(x => x[0]).join(', ')} ${later.length > 1 ? 'are' : 'is'} after the years shown: choose a longer look-ahead to see ${later.length > 1 ? 'them' : 'it'}</b>` : ''); })()})</div><div style="height:12px"></div>
         ${lineChart([{name: 'Spending', vals: ys.map(r => r.spending), col: '#C9D2EA', dash: 1}, {name: 'Pensions', vals: ys.map(r => r.pensions), col: '#35D399', w: 2.5, dots: 1}, {name: 'Withdrawn from capital', vals: ys.map(r => r.withdrawal), col: '#F5B94F', w: 2.5, dots: 1}], ys.map(r => r.year), {h: 200})}
         <div class="legend" style="margin-top:6px"><span><span class="sw" style="background:#C9D2EA"></span>Spending</span><span><span class="sw" style="background:#35D399"></span>Pensions</span><span><span class="sw" style="background:#F5B94F"></span>Withdrawn from capital</span></div>
         <div class="small" style="margin-top:6px">Over the ${ys.length} years: pensions ${chf(totalP)}, withdrawn from capital ${chf(totalW)}${tax ? ', withdrawal tax on the locked account ' + chf(tax) : ''}.</div></div>
@@ -510,6 +514,10 @@ function coDet(id, summary, body, cls) {
   return `<details id="${id}" ${CO.open[id] ? 'open' : ''} class="co-d ${cls || ''}"><summary>${summary}</summary><div class="co-b">${body}</div></details>`;
 }
 const CE = {edits: {}, env: null, err: '', busy: false, rr: null, rrErr: '', rrBusy: false};   // rr: return on capital tried with + / -
+function ceChanges() {                 // CE.edits -> the list the server takes (amounts, and 'end|' dates)
+  return Object.entries(CE.edits).map(([k, v]) => { const e = k.startsWith('end|'), kk = e ? k.slice(4) : k, i = kk.lastIndexOf('|');
+    return e ? {sheet: kk.slice(0, i), row: +kk.slice(i + 1), ends: v || null} : {sheet: kk.slice(0, i), row: +kk.slice(i + 1), amount: v}; });
+}
 function hasEdits() { return Object.keys(CE.edits).length > 0 || CE.rr != null; }   // amounts changed on screen, not saved yet
 const ceKey = (s, it) => s.sheet + '|' + it.row;
 const ceStep = v => v < 1000 ? 10 : 100;
@@ -517,8 +525,10 @@ function ceView(c) {                   // the scenarios with the unsaved amounts
   if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; CE.rr = null; CE.rrErr = ''; }
   const fx = c.fx;
   return c.scenarios.map(s => {
-    const groups = s.groups.map(g => {
-      const items = g.items.map(it => {
+    const groups = s.groups.map(g0 => {
+      const ek = 'end|' + s.sheet + '|' + g0.row, eed = g0.row != null && ek in CE.edits;
+      const g = Object.assign({}, g0, {ends: eed ? (CE.edits[ek] || null) : g0.ends_saved !== undefined ? g0.ends_saved : g0.ends, end_key: g0.row != null ? ek : null, end_edited: eed});
+      const items = g.items.map(it0 => { const it = Object.assign({}, it0, {ends: it0.ends_own !== undefined ? (it0.ends_own || g.ends) : it0.ends});
         const k = ceKey(s, it), a = k in CE.edits ? CE.edits[k] : it.amount, own = a * it.times;
         return Object.assign({}, it, {amount: a, orig: it.amount, edited: k in CE.edits, key: k, own, chf: own * (fx[it.currency] || 1)});
       });
@@ -527,7 +537,11 @@ function ceView(c) {                   // the scenarios with the unsaved amounts
     const ck = s.sheet + '|' + s.contingency_row, ced = s.contingency_row != null && ck in CE.edits;
     const pct = ced ? CE.edits[ck] * 100 : (s.contingency_saved_pct != null ? s.contingency_saved_pct : s.contingency_pct);
     const sub = groups.reduce((x, g) => x + g.chf, 0), cont = sub * pct / 100;
-    return Object.assign({}, s, {groups, subtotal_chf: sub, contingency_pct: pct, cont_key: s.contingency_row != null ? ck : null, cont_edited: ced,
+    const endm = {};                     // expenses that stop on a date (Ends on), with the contingency
+    groups.forEach(g => g.items.forEach(it => { if (!it.ends) return; const e = endm[it.ends] = endm[it.ends] || {date: it.ends, chf: 0, what: []};
+      e.chf += it.chf * (1 + pct / 100); const w = g.ends === it.ends ? g.name : it.item; if (!e.what.includes(w)) e.what.push(w); }));
+    const ending = Object.keys(endm).sort().map(k => endm[k]);
+    return Object.assign({}, s, {groups, ending, subtotal_chf: sub, contingency_pct: pct, cont_key: s.contingency_row != null ? ck : null, cont_edited: ced,
       cont_saved: s.contingency_saved_pct, contingency_chf: cont, expenses_chf: sub + cont, saved_chf: s.expenses_chf});
   });
 }
@@ -567,6 +581,16 @@ function coTax(t, i) {
         <td class="l small" style="white-space:normal">${esc(l.how)}</td></tr>`).join('')}</tbody></table>`)).join('')}`;
 }
 function coScen(d) { const c = d.cost; return c && c.found ? c.scenarios : []; }
+function coBoatEnd(g) {                // − / + on the date the boat costs stop (the 'Ends on' of the Boat group), next to its heading
+  const b = (d, t, lab) => `<button class="pm" data-end="${esc(g.end_key)}" data-d="${d}" title="${t}" style="font-size:15px;min-width:28px;height:28px">${lab}</button>`;
+  return `<span style="display:inline-flex;align-items:center;gap:6px;margin-left:14px;font-size:15px;vertical-align:middle">ends
+    ${b(-1, 'One year earlier', '−')}<b style="min-width:92px;text-align:center;${g.end_edited ? 'color:var(--warn)' : ''}" ${g.end_edited ? `title="saved: ${g.ends_saved ? ddmm(g.ends_saved) : 'no end'}"` : ''}>${g.ends ? ddmm(g.ends) : 'no end'}</b>${b(1, 'One year later', '+')}${g.ends ? b(0, 'No end: keep the boat', '×') : ''}</span>`;
+}
+function coEnding(s) {                 // "Boat – yearly ends 31.12.2032: from 2033 CHF … a year"
+  if (!s.ending || !s.ending.length) return '';
+  let left = s.expenses_chf;
+  return `<div class="small">${s.ending.map(e => { left -= e.chf; return `${e.what.map(w => esc(w.split(' – ')[0])).join(', ')} ends ${ddmm(e.date)} → then <b>CHF ${n0(left)}</b> a year (−${n0(e.chf)})`; }).join('<br>')}</div>`;
+}
 function pFExpenses(d) {
   const c = d.cost, head = `${envBanner()}${errors(d)}`;
   if (!c || !c.found) return head + `<div class="card"><h2>Expenses forecast</h2><div class="sub" style="margin-top:6px">No <b>Cost of Living.xlsx</b> in data\\${esc(d.env)}\\pension. Copy the one from data\\dev\\pension there and put in your own figures.</div></div>`;
@@ -577,12 +601,13 @@ function pFExpenses(d) {
       <div class="small" style="min-height:32px">${esc(coShort(s.title))}</div>
       <div><b>Net Income required</b><div class="mono" style="font-size:28px;font-weight:700">CHF ${n0(s.expenses_chf)}</div><span class="small">${(() => { const k = {uk: 'GBP', gr: 'EUR'}[s.where], r = k && c.fx[k];
         return r ? `a year · <b>${k} ${n0(s.expenses_chf / r)}</b> a year · ${k} ${n0(s.expenses_chf / r / 12)} a month` : `a year · CHF ${n0(s.expenses_chf / 12)} a month`; })()}</span></div>
+      ${coEnding(s)}
       <div class="bar" style="height:10px"><div style="width:${s.expenses_chf / vmax * 100}%;height:100%;background:#5B8DEF"></div></div>
       <table><tbody>${s.groups.map(g => `<tr><td class="l">${esc(g.name.split(' – ')[0])}<span class="small">${g.name.includes(' – ') ? ' · ' + esc(g.name.split(' – ')[1]) : ''}</span></td><td>${n0(g.chf)}</td></tr>`).join('')}
         <tr><td class="l">${contPm(s)}</td><td>${n0(s.contingency_chf)}</td></tr></tbody></table>
       ${(s.income || []).length ? `<div class="small" style="border-top:1px solid var(--line2);padding-top:6px">Other income (not an expense, counted on the Pension page): ${s.income.map(o => `${esc(o.item)} ${o.currency} ${n0(o.amount * o.times)}`).join(', ')}</div>` : ''}</div>`).join('');
   const detail = S.map((s, i) => {
-    const groups = s.groups.map((g, k) => coDet(`co-${i}-g-${k}`, `${esc(g.name)} <span class="mono" style="float:right">${n0(g.chf)}</span>`, coItems(g))).join('');
+    const groups = s.groups.map((g, k) => coDet(`co-${i}-g-${k}`, `${esc(g.name)}${/^boat/i.test(g.name) && g.end_key ? coBoatEnd(g) : g.ends ? ` <span class="tag t-warn" title="Ends on (column K of the group's line): the plan stops these costs after this date">ends ${ddmm(g.ends)}</span>` : ''} <span class="mono" style="float:right">${n0(g.chf)}</span>`, coItems(g))).join('');
     return coDet(`co-s-${i}`, `<b>${esc(s.sheet)}</b> · ${esc(coShort(s.title))} <span style="float:right">Net Income required <b class="mono">CHF ${n0(s.expenses_chf)}</b></span>`,
       `<div class="small" style="margin-bottom:6px">${s.inputs.map(x => `${esc(x.label)}: <b>${x.value}</b>`).join(' · ')}${s.added || s.changed ? ` · ${s.added} added, ${s.changed} changed by the review` : ''}</div>${groups}
        <table style="margin-top:6px"><tbody><tr><td class="l">Subtotal</td><td>${n0(s.subtotal_chf)}</td></tr><tr><td class="l">${contPm(s)}</td><td>${n0(s.contingency_chf)}</td></tr>
@@ -712,7 +737,7 @@ function pensionsCard(p) {
   const rows = (p.pensions || []).map(x => `<tr><td>${esc(x.name)}</td><td class="l">${esc(x.currency)}</td><td>${n0(x.amount)}</td><td class="l">${x.start ? esc(x.start.split('-').reverse().join('.')) : 'from the start'}${x.end ? ' – ' + esc(x.end.split('-').reverse().join('.')) : ''}</td><td class="l">${x.linked ? 'yes' : 'no'}</td><td>${n0(x.chf_today)}</td></tr>`).join('');
   return `<div class="card"><h2>Pensions (plan)</h2><div class="sub">From the Pensions sheet · yearly amounts in today's money${used.length ? ' · ' + used.map(c => `${c} ${(fx[c] || 0).toFixed(4)} (${esc(src[c] || '')})`).join(', ') : ''}</div>
     ${rows ? `<table style="margin-top:8px"><thead><tr><th>Pension</th><th class="l">Ccy</th><th>A year</th><th class="l">Paid</th><th class="l">Rises with inflation</th><th>CHF a year</th></tr></thead><tbody>${rows}</tbody></table>` : '<div style="margin-top:8px">No pensions entered yet.</div>'}
-    <div style="margin-top:12px">${lineChart([{name: 'Planned spending', vals: cp.map(c => c.spending), col: '#C9D2EA', dash: 1}, {name: 'Pensions', vals: cp.map(c => c.income), col: '#35D399', w: 2.5}, {name: 'Withdrawn from capital', vals: cp.map(c => c.withdrawal), col: '#F5B94F', w: 2.5}], xs, {h: 200})}</div>
+    <div style="margin-top:12px">${lineChart([{name: 'Planned spending', vals: cp.map(c => c.spending), col: '#C9D2EA', dash: 1}, {name: 'Pensions', vals: cp.map(c => c.income), col: '#35D399', w: 2.5}, {name: 'Withdrawn from capital', vals: cp.map(c => c.withdrawal), col: '#F5B94F', w: 2.5}], xs, {h: 200, step: 1})}</div>
     <div class="legend" style="margin-top:6px"><span><span class="sw" style="background:#C9D2EA"></span>Planned spending</span><span><span class="sw" style="background:#35D399"></span>Pensions</span><span><span class="sw" style="background:#F5B94F"></span>Withdrawn from capital</span></div></div>`;
 }
 function potsCard(p) {
@@ -925,7 +950,7 @@ function askPreview() {                // recalculate everything with the unsave
   clearTimeout(pvTimer);
   if (!hasEdits()) return;
   pvTimer = setTimeout(async () => {
-    const seq = ++pvSeq, changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
+    const seq = ++pvSeq, changes = ceChanges();
     const r = await api('/api/preview', {env: S.env, year: S.year, changes, settings: CE.rr != null ? {Real_Return_pct: CE.rr} : {}});
     if (seq !== pvSeq || r.status !== 200 || !hasEdits()) return;
     S.preview = r.j;
@@ -971,6 +996,18 @@ async function doLogin() {
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-go],[data-co-go]'); if (!t) return;
   if (t.dataset.run) return runCmd(t.dataset.run);
+  if (t.dataset.end) {                  // Boat costs end: one year earlier / later, or no end
+    e.preventDefault();                  // the buttons sit in the group's heading: don't open / close it
+    const k = t.dataset.end, kk = k.slice(4), i = kk.lastIndexOf('|'), sh = kk.slice(0, i), row = +kk.slice(i + 1);
+    const sc = S.data.cost.scenarios.find(x => x.sheet === sh), g = sc && sc.groups.find(x => x.row === row); if (!g) return;
+    const saved = g.ends_saved || null, cur = k in CE.edits ? (CE.edits[k] || null) : saved, d = +t.dataset.d, y0 = new Date().getFullYear();
+    let v = null;
+    if (d !== 0) v = !cur ? `${y0 + (d > 0 ? 1 : 0)}-12-31` : (+cur.slice(0, 4) + d < y0 ? null : (+cur.slice(0, 4) + d) + cur.slice(4));
+    if ((v || null) === saved) delete CE.edits[k]; else CE.edits[k] = v || '';
+    CE.env = S.env; S.preview = null; askPreview(); CE.err = '';
+    document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
+    const sel = `button[data-end="${CSS.escape(k)}"][data-d="${d === 0 ? -1 : d}"]`; CE.last = sel; keepAt(sel, render); return;
+  }
   if (t.dataset.ce) {
     const c = S.data.cost, [sh, row] = t.dataset.ce.split('|'), sc = c.scenarios.find(x => x.sheet === sh);
     const it = sc && sc.groups.flatMap(g => g.items).find(x => String(x.row) === row);
@@ -1008,7 +1045,7 @@ document.addEventListener('click', async e => {
   }
   if (t.id === 'ceDiscard') { CE.edits = {}; CE.err = ''; S.preview = null; document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; }); keepAt(pmSel(firstVisiblePm()), render); CE.last = null; if (hasEdits()) askPreview(); return; }
   if (t.id === 'ceSave') {
-    const changes = Object.entries(CE.edits).map(([k, v]) => { const i = k.lastIndexOf('|'); return {sheet: k.slice(0, i), row: +k.slice(i + 1), amount: v}; });
+    const changes = ceChanges();
     document.querySelectorAll('details[id]').forEach(x => { CO.open[x.id] = x.open; });
     CE.busy = true; render();
     const r = await api('/api/cost/save', {env: S.env, changes}); CE.busy = false;

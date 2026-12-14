@@ -62,6 +62,23 @@ def f0(v):
 
 
 # ------------------------------------------------------------------ workbook
+def _end_date(x):
+    """An 'Ends on' cell: a date (Excel date, 2032-12-31 or 31.12.2032); anything else = no end."""
+    import datetime as dt
+    if isinstance(x, dt.datetime):
+        return x.date()
+    if isinstance(x, dt.date):
+        return x
+    if isinstance(x, str):
+        t = x.strip()
+        for f in ("%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y"):
+            try:
+                return dt.datetime.strptime(t, f).date()
+            except ValueError:
+                pass
+    return None
+
+
 def _scenarios(wb, wbv, path, overrides=None):
     overrides = overrides or {}
     out = []
@@ -87,6 +104,10 @@ def _scenarios(wb, wbv, path, overrides=None):
             raise SheetError(f"{path.name}, {ws.title}: no row with 'Item' in column A (the table's header).")
         weeks = {k: v for k, v in inputs.items() if k != f"$D${cont_row}"}
         labels = {f"$D${r}": str(ws.cell(r, 1).value).strip() for r in range(2, hdr)}
+        # "Ends on" (column K, or a column with that heading): a date on a group line ends the whole group,
+        # a date on an item line ends that item; the plan spends less from the day after.
+        ends_col = next((c for c in range(1, ws.max_column + 1)
+                         if str(ws.cell(hdr, c).value or "").strip().lower().startswith(("ends", "end date", "until"))), 11)
         groups, group = [], None
         for r in range(hdr + 1, ws.max_row + 1):
             a, c, d = ws.cell(r, 1).value, ws.cell(r, 3).value, wv.cell(r, 4).value
@@ -97,7 +118,8 @@ def _scenarios(wb, wbv, path, overrides=None):
                 break
             ccy = None if blank(c) else str(c).strip().upper()
             if ccy is None:
-                group = {"name": a, "items": []}
+                e = overrides.get(("ends", ws.title, r), ws.cell(r, ends_col).value)   # unsaved date from the screen
+                group = {"name": a, "row": r, "items": [], "ends": _end_date(e), "ends_saved": _end_date(ws.cell(r, ends_col).value)}
                 groups.append(group)
                 continue
             if ccy not in ("CHF", "EUR", "GBP"):
@@ -115,12 +137,20 @@ def _scenarios(wb, wbv, path, overrides=None):
             else:
                 times, times_lab = num(times_f, 12 if per == "month" else 1), ""
             if group is None:
-                group = {"name": "Other", "items": []}
+                group = {"name": "Other", "row": None, "items": [], "ends": None, "ends_saved": None}
                 groups.append(group)
             amount = overrides.get((ws.title, r), num(d, 0))   # unsaved amount from the screen (preview)
             group["items"].append({"row": r, "item": a, "currency": ccy, "amount": amount, "per": per, "times": times,
                                    "times_label": times_lab, "status": str(ws.cell(r, 9).value or "").strip(),
-                                   "note": str(ws.cell(r, 10).value or "").strip()})
+                                   "note": str(ws.cell(r, 10).value or "").strip(),
+                                   "ends_own": _end_date(ws.cell(r, ends_col).value),
+                                   "ends": _end_date(ws.cell(r, ends_col).value) or group["ends"]})
+        for g in groups:
+            for k in ("ends", "ends_saved"):
+                g[k] = g[k].isoformat() if g[k] else None
+            for it in g["items"]:
+                for k in ("ends", "ends_own"):
+                    it[k] = it[k].isoformat() if it[k] else None
         income, on = [], False
         for r in range(hdr + 1, ws.max_row + 1):          # optional block "Other income" below the totals
             a, c, d = ws.cell(r, 1).value, ws.cell(r, 3).value, wv.cell(r, 4).value
@@ -394,12 +424,25 @@ def save_amounts(path, changes):
         raise ValueError("nothing to save")
     wb = load_workbook(path)
     todo = []
+    dates = []
     for ch in changes:
         sheet, row, amount = str(ch.get("sheet", "")), ch.get("row"), ch.get("amount")
         if sheet not in wb.sheetnames or not sheet.lower().startswith("scenario"):
             raise ValueError(f"unknown sheet {sheet!r}")
         if not isinstance(row, int) or not 2 <= row <= wb[sheet].max_row:
             raise ValueError(f"{sheet}: bad row {row!r}")
+        if "ends" in ch:                          # the 'Ends on' date of a group line (blank = no end)
+            ws = wb[sheet]
+            if blank(ws.cell(row, 1).value) or not blank(ws.cell(row, 3).value):
+                raise ValueError(f"{sheet} row {row} is not a group line (the sheet may have changed: reload)")
+            d = _end_date(ch["ends"]) if ch["ends"] else None
+            if ch["ends"] and not d:
+                raise ValueError(f"{sheet}: bad date {ch['ends']!r}")
+            hdr = next((r for r in range(1, ws.max_row + 1) if str(ws.cell(r, 1).value or "").strip() == "Item"), None)
+            col = next((c for c in range(1, ws.max_column + 1) if hdr and
+                        str(ws.cell(hdr, c).value or "").strip().lower().startswith(("ends", "end date", "until"))), 11)
+            dates.append((ws, row, col, d))
+            continue
         if not isinstance(amount, (int, float)) or not math.isfinite(amount) or not 0 <= amount <= 10_000_000:
             raise ValueError(f"{sheet} row {row}: bad amount {amount!r}")
         ws = wb[sheet]
@@ -416,8 +459,13 @@ def save_amounts(path, changes):
     shutil.copyfile(path, path.with_name(path.stem + ".before_last_save" + path.suffix))
     for ws, row, v in todo:
         ws.cell(row, 4).value = v
+    import datetime as dt
+    for ws, row, col, d in dates:
+        c = ws.cell(row, col)
+        c.value = dt.datetime(d.year, d.month, d.day) if d else None
+        c.number_format = "DD.MM.YYYY"
     wb.save(path)
-    return len(todo)
+    return len(todo) + len(dates)
 
 
 # ------------------------------------------------------------------ main
@@ -445,6 +493,16 @@ def load(path, pension=None, overrides=None):
         s["subtotal_chf"] = sub
         s["contingency_chf"] = sub * s["contingency_pct"] / 100
         s["expenses_chf"] = sub + s["contingency_chf"]
+        ends = {}                                  # expenses that stop: date -> CHF a year (with the contingency)
+        for g in s["groups"]:
+            for it in g["items"]:
+                if it.get("ends"):
+                    e = ends.setdefault(it["ends"], {"date": it["ends"], "chf": 0.0, "what": []})
+                    e["chf"] += it["chf"] * (1 + s["contingency_pct"] / 100)
+                    w = g["name"] if g.get("ends") == it["ends"] else it["item"]
+                    if w not in e["what"]:
+                        e["what"].append(w)
+        s["ending"] = [ends[k] for k in sorted(ends)]
         s["added"] = sum(1 for g in s["groups"] for it in g["items"] if it["status"] == "added")
         s["changed"] = sum(1 for g in s["groups"] for it in g["items"] if it["status"] == "changed")
 

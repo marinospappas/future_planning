@@ -223,6 +223,23 @@ def plan_steps(sc, sc2=None, switch=None):
     def steps(s):
         return [(b["year"], b["gross_chf"] - b.get("other_income_chf", 0)) for b in s.get("by_period", [])]
 
+    def ended(s, yr):                         # expenses of s that have stopped (e.g. the boat), CHF a year in yr
+        tot = 0.0
+        for e in (s or {}).get("ending", []):
+            d = _date(e["date"])
+            if d:
+                tot += e["chf"] * max(0.0, ((dt.date(yr + 1, 1, 1) - d).days - 1) / (dt.date(yr + 1, 1, 1) - dt.date(yr, 1, 1)).days
+                                      if yr == d.year else (1.0 if yr > d.year else 0.0))
+        return tot
+
+    def end_years(s):
+        ys = set()
+        for e in (s or {}).get("ending", []):
+            d = _date(e["date"])
+            if d:
+                ys |= {d.year, d.year + 1}
+        return ys
+
     def at(st, y):
         v = st[0][1]
         for yy, vv in st:
@@ -233,21 +250,21 @@ def plan_steps(sc, sc2=None, switch=None):
     a = steps(sc)
     if not a:
         return []
-    if not sc2 or not switch:
-        return [list(x) for x in a]
-    b = steps(sc2)
+    b = steps(sc2) if sc2 and switch else []
     if not b:
-        return [list(x) for x in a]
-    y = switch.year
-    share = ((switch - dt.date(y, 1, 1)).days + 1) / ((dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days)   # of year y in sc
+        sc2 = None
+    y = switch.year if sc2 else 9999
+    share = ((switch - dt.date(y, 1, 1)).days + 1) / ((dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days) if sc2 else 1.0
 
     def value(yr):
+        va = at(a, yr) - ended(sc, yr)
         if yr < y:
-            return at(a, yr)
+            return va
+        vb = at(b, yr) - ended(sc2, yr)
         if yr > y:
-            return at(b, yr)
-        return at(a, yr) * share + at(b, yr) * (1 - share)
-    years = sorted({yy for yy, _ in a} | {yy for yy, _ in b} | {y, y + 1})
+            return vb
+        return va * share + vb * (1 - share)
+    years = sorted({yy for yy, _ in a} | {yy for yy, _ in b} | ({y, y + 1} if sc2 else set()) | end_years(sc) | end_years(sc2))
     years = [yr for yr in years if yr >= a[0][0]]
     out = []
     for yr in years:
@@ -563,6 +580,8 @@ class Handler(BaseHTTPRequestHandler):
             for ch in (body.get("changes") or [])[:500]:
                 if isinstance(ch, dict) and isinstance(ch.get("row"), int) and isinstance(ch.get("amount"), (int, float)):
                     ov[(str(ch.get("sheet", "")), ch["row"])] = float(ch["amount"])
+                elif isinstance(ch, dict) and isinstance(ch.get("row"), int) and "ends" in ch:
+                    ov[("ends", str(ch.get("sheet", "")), ch["row"])] = str(ch["ends"] or "")[:10]
             st = {}
             for k, v in (body.get("settings") or {}).items() if isinstance(body.get("settings"), dict) else []:
                 if k in ("Real_Return_pct",) and isinstance(v, (int, float)) and -5 <= v <= 15:
