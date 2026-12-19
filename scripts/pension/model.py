@@ -3,8 +3,14 @@ Pension and investment tracking: is the capital on track to last the planned num
 
 Input: data/<env>/pension/pension_plan.xlsx with these sheets
     Settings  Setting | Value
-              Plan_Start_Year      the year whose year-end values are the starting point
-              Horizon_Years        how many years the money must last (e.g. 30)
+              Plan_Start_Date      the day the plan starts (e.g. 01.01.2027): its first year of withdrawals;
+                                   the starting capital is the 31 December values of the year before
+              Plan_Start_Year      older workbooks: the year whose year-end values are the starting point
+                                   (used only without Plan_Start_Date)
+              Plan_End_Date        the date the money must last until (e.g. 31.12.2056); the plan runs to the
+                                   end of that year and counts the years left from today
+              Horizon_Years        older workbooks: how many years after Plan_Start_Year (used only without
+                                   Plan_End_Date)
               Annual_Spending_Plan planned spending per year incl. taxes, in today's francs
               Annual_Income        other regular income per year in today's francs (on top of the
                                    Pensions sheet; usually 0)
@@ -74,7 +80,8 @@ CAPITAL_TAX = {  # marginal brackets (width CHF, rate %); from 750'000 the tax i
                (25000, 9.0), (150000, 9.5), (450000, 8.9)],
 }
 MAIN_POT = "(no pot given)"
-EDITABLE_SETTINGS = {"Real_Return_pct": (-5.0, 15.0)}   # can be changed with + / - on the dashboard (allowed range)
+EDITABLE_SETTINGS = {"Real_Return_pct": (-5.0, 15.0),   # can be changed with + / - on the dashboard (allowed range)
+                     "Plan_End_Date": "date", "Plan_Start_Date": "date"}
 
 
 def save_setting(path, name, value):
@@ -85,10 +92,16 @@ def save_setting(path, name, value):
     import html, re, shutil, tempfile, zipfile
     if name not in EDITABLE_SETTINGS:
         raise ValueError(f"{name} cannot be changed from the dashboard")
-    lo, hi = EDITABLE_SETTINGS[name]
-    value = float(value)
-    if not lo <= value <= hi:
-        raise ValueError(f"{name} must be between {lo} and {hi}")
+    if EDITABLE_SETTINGS[name] == "date":
+        d = to_date(value)
+        if not d or not 2000 < d.year <= 2100:
+            raise ValueError(f"{name}: not a date ({value!r})")
+        value = d
+    else:
+        lo, hi = EDITABLE_SETTINGS[name]
+        value = float(value)
+        if not lo <= value <= hi:
+            raise ValueError(f"{name} must be between {lo} and {hi}")
     path = Path(path)
     with zipfile.ZipFile(path) as z:
         files = {n: z.read(n) for n in z.namelist()}
@@ -114,7 +127,10 @@ def save_setting(path, name, value):
             return shared[int(v.group(1))] if v else ""
         return html.unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", cell, re.S)))
 
-    num_txt = repr(value) if value != int(value) else str(int(value))
+    if isinstance(value, dt.date):           # Excel keeps a date as the number of days since 30.12.1899
+        num_txt = str((value - dt.date(1899, 12, 30)).days)
+    else:
+        num_txt = repr(value) if value != int(value) else str(int(value))
     for row in re.finditer(r'<row\b[^>]*\br="(\d+)"[^>]*>(.*?)</row>', xml, re.S):
         r, body = row.group(1), row.group(2)
         a = re.search(r'<c\b[^>]*\br="A%s"[^>]*?(?:/>|>.*?</c>)' % r, body, re.S)
@@ -127,7 +143,8 @@ def save_setting(path, name, value):
         xml = xml[:row.start(2)] + body2 + xml[row.end(2):]
         break
     else:
-        raise ValueError(f"{path.name}, Settings: no line {name} - add it in Excel first")
+        raise ValueError(f"{path.name}, Settings: no line {name} yet - run 'Upgrade the pension workbook' in the "
+                         f"command pane (or add the line in Excel), then try again")
     files[sheet] = xml.encode("utf-8")
     shutil.copy2(path, path.with_name(path.stem + ".before_last_save" + path.suffix))
     import os
@@ -141,20 +158,33 @@ def save_setting(path, name, value):
         os.replace(tmp, path)             # fails (PermissionError) while Excel has the file open
     finally:
         tmp.unlink(missing_ok=True)
-    return value
+    return value.isoformat() if isinstance(value, dt.date) else value
 
 
 def _settings(path):
     raw = read_settings(path)
     s = {k: num(raw.get(k), v) for k, v in DEFAULTS.items()}
     s["Plan_Start_Year"] = int(num(raw.get("Plan_Start_Year"), 0))
+    start_d = to_date(raw.get("Plan_Start_Date"))
+    s["Plan_Start_Date"] = None
+    if start_d:
+        s["Plan_Start_Year"] = start_d.year - 1          # 01.01.2027 or 01.07.2027 -> the 2026 year-end values
+        s["Plan_Start_Date"] = start_d.isoformat()
     if not s["Plan_Start_Year"]:
-        raise SheetError(f"{path.name}, Settings: Plan_Start_Year is missing")
+        raise SheetError(f"{path.name}, Settings: Plan_Start_Date is missing")
     s["_fx_raw"] = {"EUR": raw.get("Plan_EUR_CHF"), "GBP": raw.get("Plan_GBP_CHF")}
     t = raw.get("Capital_Tax_Tariff")
     s["Capital_Tax_Tariff"] = "Single" if not blank(t) and str(t).strip().lower().startswith("s") else "Married"
     s["Capital_Tax_pct"] = None if blank(raw.get("Capital_Tax_pct")) else num(raw.get("Capital_Tax_pct"))
     s["_frozen"] = to_date(raw.get("Start_Frozen_On"))
+    end_d = to_date(raw.get("Plan_End_Date"))
+    s["Plan_End_Date"] = None
+    if end_d:
+        if end_d.year <= s["Plan_Start_Year"]:
+            raise SheetError(f"{path.name}, Settings: Plan_End_Date ({end_d:%d.%m.%Y}) must be after the start year "
+                             f"{s['Plan_Start_Year']}")
+        s["Horizon_Years"] = end_d.year - s["Plan_Start_Year"]
+        s["Plan_End_Date"] = end_d.isoformat()
     return s
 
 
@@ -287,8 +317,19 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     Settings → Annual_Spending_Plan (used for the scenario chosen on the forecast's pension page).
     settings_override: {"Real_Return_pct": 3.0} - values tried on screen, not saved (preview)."""
     s = _settings(path)
-    for k, v in (settings_override or {}).items():
-        if k in EDITABLE_SETTINGS:
+    ov = dict(settings_override or {})
+    if "Plan_Start_Date" in ov:              # first, so that the end date is counted from the new start
+        d = to_date(ov.pop("Plan_Start_Date"))
+        if d:
+            s["Plan_Start_Year"], s["Plan_Start_Date"] = d.year - 1, d.isoformat()
+            if s["Plan_End_Date"]:
+                s["Horizon_Years"] = max(1, int(s["Plan_End_Date"][:4]) - s["Plan_Start_Year"])
+    for k, v in ov.items():
+        if k == "Plan_End_Date":
+            d = to_date(v)
+            if d and d.year > s["Plan_Start_Year"]:
+                s["Plan_End_Date"], s["Horizon_Years"] = d.isoformat(), d.year - s["Plan_Start_Year"]
+        elif k in EDITABLE_SETTINGS:
             s[k] = float(v)
     steps = sorted((int(y), float(v)) for y, v in (spending_plan or {}).get("steps", []) if v)
     if steps:
@@ -324,8 +365,15 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     def spending(y):
         return spend_today(y) * (1 + infl) ** (y - start)
 
+    # a plan starting during the year (e.g. 01.07.2027) withdraws only for the part of its first year
+    sd = dt.date.fromisoformat(s["Plan_Start_Date"]) if s.get("Plan_Start_Date") else dt.date(start + 1, 1, 1)
+    first_share = ((dt.date(sd.year, 12, 31) - sd).days + 1) / ((dt.date(sd.year + 1, 1, 1) - dt.date(sd.year, 1, 1)).days)
+
+    def part(y):
+        return first_share if y == start + 1 else 1.0
+
     def w_raw(y):                             # spending minus pensions in year y (negative = surplus income)
-        return spending(y) - income(y)
+        return (spending(y) - income(y)) * part(y)
 
     def planned_w(y):                         # planned withdrawal in year y, in that year's francs
         return w_raw(y) if start < y <= end else 0.0
@@ -392,7 +440,7 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
         if n <= 0:
             return None
         g, sf = (growth, capital - growth) if growth is not None else split(capital, y)
-        ok = lambda x: run(g, sf, y, lambda t: x * (1 + infl) ** (t - start) - income(t), n)[1] >= n - 1e-9
+        ok = lambda x: run(g, sf, y, lambda t: (x * (1 + infl) ** (t - start) - income(t)) * part(t), n)[1] >= n - 1e-9
         if not ok(0):
             return 0.0
         lo, hi = 0.0, max(capital / n, 1.0) * 2   # the largest spending that still lasts to the end
@@ -627,7 +675,12 @@ def load(path, expenses_by_year=None, spending_plan=None, settings_override=None
     return {
         "file": path.name, "settings": settings, "nominal_return_pct": nom * 100,
         "gap_today": s["Annual_Spending_Plan"] - income(start + 1) / (1 + infl),
-        "start_year": start, "end_year": end, "latest_year": latest, "years": years, "flows": list(flows.values()),
+        "start_year": start, "end_year": end, "latest_year": latest,
+        "plan_end_date": s["Plan_End_Date"] or f"{end}-12-31",
+        "plan_start_date": s["Plan_Start_Date"] or f"{start + 1}-01-01", "plan_start_set": bool(s["Plan_Start_Date"]),
+        "first_year_share": first_share,
+        "years_to_end": ((dt.date.fromisoformat(s["Plan_End_Date"]) if s["Plan_End_Date"] else dt.date(end, 12, 31))
+                         - dt.date.today()).days / 365.25, "years": years, "flows": list(flows.values()),
         "plan_path": plan_path, "required_path": req_path, "projection": proj_path, "cash_plan": cash_plan,
         "actual_path": [{"year": y, "value": actual[y]} for y in sorted(actual) if start <= y <= end],
         "end_value_projected": proj_path[-1]["value"], "end_value_today": end_today,

@@ -95,6 +95,7 @@ body.paneclosed #drawer{left:46px}
   <div class="seg" role="group" aria-label="Dashboard" id="modeSeg"><button data-mode="f">Forecast</button><button data-mode="t">Tracking</button></div>
   <nav id="nav"><button data-tab="overview">Overview</button><button data-tab="expenses">Expenses</button><button data-tab="pension">Pension</button></nav>
   <span class="sp"></span>
+  <span id="planEndTop" class="small" style="white-space:nowrap" title="The plan's end date (Settings → Plan_End_Date): change it on the Pension page"></span>
   <span id="yearPick"></span>
   <div class="seg" role="group" aria-label="Data"><button id="envDev" class="on" data-env="dev">Dev (example)</button><button id="envProd" class="prod" data-env="prod">Prod 🔒</button></div>
   <button class="btn" id="reload">Reload</button>
@@ -184,6 +185,7 @@ function errors(d) {
 function previewNote() {
   const n = Object.keys(CE.edits).length, parts = [];
   if (n) parts.push(`${n} unsaved change${n > 1 ? 's' : ''} from the Expenses page <span class="link" data-go="expenses">(save or reset them there)</span>`);
+  for (const k in CE.d) parts.push(`a ${DC[k].title.toLowerCase()} of ${ddmm(CE.d[k])} (not saved) <span class="link" data-go="pension">(save or reset it on the Pension page)</span>`);
   if (CE.rr != null) parts.push(`a Growth return of ${CE.rr.toFixed(2)}% (not saved) <span class="link" data-go="pension">(save or reset it on the Pension page)</span>`);
   return `<div class="banner" style="background:#211C10;border-color:#5A4A1F;color:#F5D58A"><b>Preview:</b> these figures include ${parts.join(' and ')}.</div>`;
 }
@@ -233,9 +235,9 @@ function pOverview(d) {
   let h = `${envBanner()}${errors(d)}<div class="verdict ${cls}"><span class="dot" style="background:${o.ok == null ? '#8892AE' : o.ok ? 'var(--ok)' : 'var(--bad)'}"></span><div><div class="big">${o.ok == null ? 'No data yet' : o.ok ? 'On track' : 'Needs attention'}</div><div class="sub">${(o.items || []).map(i => `${i.area === 'pension' ? 'Pension' : 'Expenses'}: ${esc(i.text)}`).join(' · ')}</div></div></div><div class="g2">`;
   if (p && p.status) { const s = p.status;
     h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Pension &amp; investments</h2><span class="link" data-go="pension">Details →</span></div>
-      <div class="sub">End of ${s.year}</div><div class="g2" style="margin:12px 0">
+      <div class="sub">End of ${s.year} · plan <b>${ddmm(p.plan_start_date)}</b> (${daysLeft(p.plan_start_date)}) <b>→ ${ddmm(p.plan_end_date)}</b> (${planYrs(p)} years, ${(p.years_to_end || 0).toFixed(1)} to go)</div><div class="g2" style="margin:12px 0">
       <div class="kpi"><div class="small">${s.on_track ? 'Surplus' : 'Deficit'} vs required capital</div><div class="v" style="color:${s.on_track ? 'var(--ok)' : 'var(--bad)'}">${sgnchf(s.surplus)}</div></div>
-      <div class="kpi"><div class="small">Capital lasts (at planned withdrawals)</div><div class="v">${s.lasts_years >= 60 ? '60+' : s.lasts_years.toFixed(1)} years</div><div class="small">plan: ${p.end_year - s.year} years left</div></div></div>
+      <div class="kpi"><div class="small">Capital lasts (at planned withdrawals)</div><div class="v">${s.lasts_years >= 60 ? '60+' : s.lasts_years.toFixed(1)} years</div><div class="small">plan: ${p.years_to_end != null ? p.years_to_end.toFixed(1) + ' years left (to ' + ddmm(p.plan_end_date) + ')' : (p.end_year - s.year) + ' years left'}</div></div></div>
       ${lineChart([{name: 'Required', vals: p.required_path.map(x => x.value), col: '#F5B94F', dash: 1}, {name: 'Actual', vals: p.required_path.map(x => (p.actual_path.find(a => a.year === x.year) || {}).value ?? null), col: '#35D399', w: 3, dots: 1}], p.required_path.map(x => x.year), {h: 180})}</div>`;
   }
   if (e) { const t = e.total;
@@ -259,7 +261,7 @@ function pensionParts(d) {
     <div class="kpi"><div class="small">Required capital</div><div class="v">${chf(last.required)}</div></div>
     <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Left in ${p.end_year} (today's CHF)</div><div class="v">${chf(p.end_value_today)}</div><div class="small">if returns follow the plan</div></div></div>
-  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${p.start_year} over ${st.Horizon_Years} years · spending ${spendText(p)} in today's CHF, minus the pensions · Growth earns ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation), cash, bonds and gold ${st.Safe_Return_pct || 0}%</div>
+  <div class="card"><h2>Capital: plan, required and actual</h2><div class="sub">Plan from ${ddmm(p.plan_start_date)} to ${planEnd(p)} · spending ${spendText(p)} in today's CHF, minus the pensions · Growth earns ${st.Real_Return_pct}% real (${p.nominal_return_pct.toFixed(2)}% with ${st.Inflation_pct}% inflation), cash, bonds and gold ${st.Safe_Return_pct || 0}%</div>
     <div class="legend" style="margin:8px 0"><span><span class="sw" style="background:#6E8BFF"></span>Planned path</span><span><span class="sw" style="background:#F5B94F"></span>Required to last to ${p.end_year}</span><span><span class="sw" style="background:#35D399"></span>Actual (year end)</span><span><span class="sw" style="background:#35D399;opacity:.5"></span>Projection from actual</span></div>
     ${lineChart([{name: 'Planned path', vals: xs.map(y => find(p.plan_path, y)), col: '#6E8BFF'}, {name: 'Required', vals: xs.map(y => find(p.required_path, y)), col: '#F5B94F', dash: 1}, {name: 'Projection', vals: xs.map(y => find(p.projection, y)), col: 'rgba(53,211,153,.5)', dash: 1}, {name: 'Actual', vals: xs.map(y => find(p.actual_path, y)), col: '#35D399', w: 3, dots: 1}], xs, {h: 320, xtitle: 'Year end'})}</div>`;
   const track = `${potsCard(p)}
@@ -273,6 +275,9 @@ function pensionParts(d) {
     ${p.pots.map(pt => p.holdings.filter(x => x.pot === pt.name).map((x, i) => `<tr><td>${i ? '' : `<b>${esc(pt.name)}</b>`}</td><td class="l">${x.holding === x.pot ? '' : esc(x.holding)}</td><td class="l mono">${esc(x.isin)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.bucket)}</td><td>${n0(x.value)}</td><td>${x.currency !== 'CHF' && x.local_value != null ? esc(x.currency) + ' ' + n0(x.local_value) : ''}</td><td>${n0(x.cost)}</td><td>${x.cost == null ? '–' : n0(x.value - x.cost)}</td></tr>`).join('')).join('')}</tbody></table></div>
     <div class="small" style="margin-top:6px">GBP and EUR values are converted at the 31 December rate from the rates file.</div></div>`;
   return {p, head, start: startCard(p), pensions: pensionsCard(p), track};
+}
+function planEnd(p) {                  // "31.12.2056, 30.0 years from today"
+  return p.plan_end_date ? `${ddmm(p.plan_end_date)}, ${(p.years_to_end || 0).toFixed(1)} years from today` : String(p.end_year);
 }
 function spendText(p) {                 // the plan's spending: from the chosen scenario or the Settings
   const sp = p.spending_plan || {steps: [[0, p.settings.Annual_Spending_Plan]]}, st = sp.steps || [];
@@ -518,11 +523,43 @@ function ceChanges() {                 // CE.edits -> the list the server takes 
   return Object.entries(CE.edits).map(([k, v]) => { const e = k.startsWith('end|'), kk = e ? k.slice(4) : k, i = kk.lastIndexOf('|');
     return e ? {sheet: kk.slice(0, i), row: +kk.slice(i + 1), ends: v || null} : {sheet: kk.slice(0, i), row: +kk.slice(i + 1), amount: v}; });
 }
-function hasEdits() { return Object.keys(CE.edits).length > 0 || CE.rr != null; }   // amounts changed on screen, not saved yet
+function hasEdits() { return Object.keys(CE.edits).length > 0 || CE.rr != null || Object.keys(CE.d || {}).length > 0; }
+const yrsTo = iso => (new Date(iso + 'T23:59:59') - new Date()) / 864e5 / 365.25;
+const addMonths = (iso, n) => { const y = +iso.slice(0, 4), m = +iso.slice(5, 7) - 1 + n, yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12;
+  return `${yy}-${String(mm + 1).padStart(2, '0')}-${iso.slice(8, 10)}`; };
+function daysLeft(iso) {                // "days left: 194 · weeks left: 27" until a date (counted from today)
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const d = Math.round((new Date(iso + 'T00:00:00') - t) / 864e5);
+  return d > 0 ? `days left: <b>${d}</b> · weeks left: <b>${Math.floor(d / 7)}</b>` : d === 0 ? '<b>starts today</b>' : `started ${-d} days ago`;
+}
+const planYrs = p => (((new Date(p.plan_end_date) - new Date(p.plan_start_date)) / 864e5 + 1) / 365.25).toFixed(1);
+const DC = {                            // the plan's start and end dates: − / + a year, tried as a preview until saved
+  ps: {name: 'Plan_Start_Date', title: 'Plan start date', field: 'plan_start_date', set: p => p.plan_start_set, step: '6 months',
+       sub: 'The day the plan starts: withdrawals begin then (a start on 01.07. withdraws for half of that first year). The starting capital is the 31 December values of the year before (Start sheet, or the Capital sheet lines for that year). Plan_Start_Date in the Settings sheet of the pension plan.'},
+  pe: {name: 'Plan_End_Date', title: 'Plan end date', field: 'plan_end_date', set: p => !!p.settings.Plan_End_Date,
+       sub: 'The date the money must last until. The plan runs to the end of that year. Plan_End_Date in the Settings sheet of the pension plan.'}};
+CE.d = {}; CE.dErr = {}; CE.dBusy = {};
+function dateCard(k) {
+  const c = DC[k], sp = S.data && S.data.pension; if (!sp) return '';
+  const saved = sp[c.field], ed = CE.d[k], v = ed || saved, a = sp, b = S.preview && S.preview.pension;
+  const lastOf = q => (q.years[q.years.length - 1] || {});
+  let eff = '';
+  if (ed) eff = b && b.status && b[c.field] === ed
+    ? `<div style="margin-top:6px"><b style="color:${b.status.on_track ? 'var(--ok)' : 'var(--bad)'}">${b.status.on_track ? 'the capital lasts to the end' : 'the capital does not last to the end'}</b> · plan ${ddmm(b.plan_start_date)} → ${ddmm(b.plan_end_date)} (${planYrs(b)} years) · required now ${chf(lastOf(a).required)} → <b>${chf(lastOf(b).required)}</b> · ${b.status.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(a.status.surplus))} → <b>${chf(Math.abs(b.status.surplus))}</b></div>`
+    : `<div class="small" style="margin-top:6px">Working out the effect on the plan…</div>`;
+  const st = c.step || 'one year', btn = dd => `<button class="pm" data-dk="${k}" data-d="${dd}" title="${st} ${dd > 0 ? 'later' : 'earlier'}">${dd > 0 ? '+' : '−'}</button>`;
+  const t = yrsTo(v), when = t >= 0 ? `${t.toFixed(1)} years from today` : `${(-t).toFixed(1)} years ago`;
+  return `<div class="card" id="dc-${k}"${ed ? ' style="border-color:#5A4A1F;background:#211C10"' : ''}><h2>${c.title}</h2><div class="sub">${c.sub}</div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px">
+      <span style="white-space:nowrap;font-size:18px">${btn(-1)}<b ${ed ? 'style="color:var(--warn)"' : ''}>${ddmm(v)}</b>${btn(1)}</span>
+      <span class="small">${when}${ed ? ` · saved: ${ddmm(saved)}` : ''}${c.set(a) ? '' : ` · the workbook has no ${c.name} line yet: run &quot;Upgrade the pension workbook&quot; before saving`}</span>
+      ${ed ? `<span style="flex:1"></span><button class="btn" data-dreset="${k}" title="Back to the date in the spreadsheet">Reset to spreadsheet value</button><button class="btn" data-dsave="${k}" style="background:var(--blue);border-color:var(--blue)" ${CE.dBusy[k] ? 'disabled' : ''}>${CE.dBusy[k] ? 'Saving…' : 'Save to the pension plan'}</button>` : ''}
+    </div>${eff}${CE.dErr[k] ? `<div style="color:var(--bad);margin-top:4px">${esc(CE.dErr[k])}</div>` : ''}</div>`;
+}   // amounts changed on screen, not saved yet
 const ceKey = (s, it) => s.sheet + '|' + it.row;
 const ceStep = v => v < 1000 ? 10 : 100;
 function ceView(c) {                   // the scenarios with the unsaved amounts applied
-  if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; CE.rr = null; CE.rrErr = ''; }
+  if (CE.env !== S.env) { CE.edits = {}; CE.env = S.env; CE.err = ''; CE.rr = null; CE.rrErr = ''; CE.d = {}; CE.dErr = {}; }
   const fx = c.fx;
   return c.scenarios.map(s => {
     const groups = s.groups.map(g0 => {
@@ -665,7 +702,7 @@ function pFPension(d) {
     <div class="sub">The plan spends the chosen scenario's <b>Gross Income needed</b> = Net Income required (Expenses page) + the taxes of that way of living. Now: <b>${spendText(p)}</b>.</div></div>${fcPicker(d)}</div>
     ${fcTable(d, true)}${fcSwitch(d)}${sel ? sel : (F.options && F.options.length ? '<div class="small">No scenario chosen: the plan uses Settings → Annual_Spending_Plan.</div>' : '')}
     <div class="small">${cap}</div></div>
-  ${rrCard(d)}
+  ${rrCard(d)}${dateCard('ps')}${dateCard('pe')}
   ${x.head}${x.start}${x.pensions}
   ${pScenarios(d, true)}`;
 }
@@ -708,10 +745,10 @@ function pFOverview(d) {
   const b0 = sc ? sc.by_period[0] : null;
   const gross = b0 ? b0.gross_chf : p.settings.Annual_Spending_Plan, pens = b0 ? b0.pensions_chf : null;
   const dd = v => v ? String(v).slice(0, 10).split('-').reverse().join('.') : '';
-  const dates = [[`01.01.${p.start_year + 1}`, 'Plan starts: first year of withdrawals']]
+  const dates = [[ddmm(p.plan_start_date), {html: `Plan starts: withdrawals begin (starting capital: 31.12.${p.start_year}) · ${daysLeft(p.plan_start_date)}`}]]
     .concat((p.pensions || []).filter(q => q.start).map(q => [dd(q.start), `${q.name} starts`]))
     .concat(p.scenario && p.scenario.locked && p.scenario.locked.until ? [[dd(p.scenario.locked.until), `${(p.scenario.locked.names || []).join(', ') || 'Locked account'} can be paid out (taxed, then into the Swiss Portfolio)`]] : [])
-    .concat([[String(p.end_year), `End of the plan (${p.settings.Horizon_Years} years)`]]);
+    .concat([[ddmm(p.plan_end_date), `End of the plan (${(p.years_to_end || 0).toFixed(1)} years from today)`]]);
   const todo = [];
   if (!F.choice) todo.push(F.options && F.options.length ? 'Choose the scenario the plan is based on (Pension page).' : `Put Cost of Living.xlsx into data\\${d.env}\\pension to compare scenarios.`);
   if (!p.start_frozen_on) todo.push('The start is provisional: freeze it when the pension starts (command pane → Freeze the start).');
@@ -720,14 +757,14 @@ function pFOverview(d) {
   return `${envBanner()}${errors(d)}
   <div class="verdict ${s.on_track ? 'ok' : 'bad'}"><span class="dot" style="background:${s.on_track ? 'var(--ok)' : 'var(--bad)'}"></span><div>
     <div class="big">${sc ? esc(sc.sheet) + (F.then ? ' → ' + esc(F.then) : '') + ': ' : ''}${s.on_track ? 'the capital lasts' : 'the capital does not last'} — ${s.on_track ? 'surplus' : 'deficit'} ${chf(Math.abs(s.surplus || 0))}</div>
-    <div class="sub">${sc ? esc(coShort(sc.title)) + (F.then ? ` until ${ddmm(F.switch)}, then ${esc(F.then)}` : '') + '. ' : 'Spending from the Settings. '}Plan to ${p.end_year}, capital at the end of ${s.year} against what is required.</div></div></div>
+    <div class="sub">${sc ? esc(coShort(sc.title)) + (F.then ? ` until ${ddmm(F.switch)}, then ${esc(F.then)}` : '') + '. ' : 'Spending from the Settings. '}Plan <b>${ddmm(p.plan_start_date)}</b> (${daysLeft(p.plan_start_date)}) <b>→ ${ddmm(p.plan_end_date)}</b> (${planYrs(p)} years, ${(p.years_to_end || 0).toFixed(1)} to go), capital at the end of ${s.year} against what is required.</div></div></div>
   <div class="g4">
     <div class="kpi"><div class="small">Gross Income needed a year${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${chf(gross)}</div>${F.then ? `<div class="small">${esc(sc.sheet)} until ${ddmm(F.switch)} · plan: ${spendText(p)}</div>` : sc && sc.by_period.length > 1 ? `<div class="small">${sc.by_period.slice(1).map(b => esc(b.label) + ': ' + chf(b.gross_chf)).join(' · ')}</div>` : ''}</div>
     <div class="kpi"><div class="small">Covered by pensions${b0 && b0.other_income_chf ? ' + other income' : ''}${b0 ? ' (' + esc(b0.label) + ')' : ''}</div><div class="v">${pens == null ? '–' : chf(pens + (b0.other_income_chf || 0))}</div>${pens == null ? '' : `<div class="small">from capital ${chf(b0.from_capital_chf)}</div>`}</div>
     <div class="kpi"><div class="small">Capital lasts</div><div class="v">${last.lasts_years >= 60 ? '60+' : (last.lasts_years || 0).toFixed(1)} yrs</div><div class="small">plan horizon ${p.end_year}</div></div>
     <div class="kpi"><div class="small">Spending the capital supports</div><div class="v">${last.sustainable_spend_today ? chf(last.sustainable_spend_today) : '–'}</div><div class="small">a year, today's CHF, with the pensions</div></div></div>
   ${c && c.found ? `<div class="card" style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>The scenarios</h2><span class="link" data-go="pension">Pension →</span></div>${fcTable(d, true)}</div>` : ''}
-  <div class="g2"><div class="card"><h2>Key dates</h2><table style="margin-top:6px"><tbody>${dates.map(([a, b]) => `<tr><td class="l mono" style="width:110px;vertical-align:top">${esc(a)}</td><td class="l" style="white-space:normal">${esc(b)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="g2"><div class="card"><h2>Key dates</h2><table style="margin-top:6px"><tbody>${dates.map(([a, b]) => `<tr><td class="l mono" style="width:110px;vertical-align:top">${esc(a)}</td><td class="l" style="white-space:normal">${b && b.html ? b.html : esc(b)}</td></tr>`).join('')}</tbody></table></div>
     <div class="card"><h2>To do</h2>${todo.length ? `<ul style="margin:8px 0 0 18px;padding:0">${todo.map(t => `<li style="margin:4px 0">${esc(t)}</li>`).join('')}</ul>` : '<div class="sub" style="margin-top:6px">Nothing open.</div>'}</div></div>`;
 }
 
@@ -951,7 +988,7 @@ function askPreview() {                // recalculate everything with the unsave
   if (!hasEdits()) return;
   pvTimer = setTimeout(async () => {
     const seq = ++pvSeq, changes = ceChanges();
-    const r = await api('/api/preview', {env: S.env, year: S.year, changes, settings: CE.rr != null ? {Real_Return_pct: CE.rr} : {}});
+    const r = await api('/api/preview', {env: S.env, year: S.year, changes, settings: Object.assign(CE.rr != null ? {Real_Return_pct: CE.rr} : {}, ...Object.keys(CE.d).map(k => ({[DC[k].name]: CE.d[k]})))});
     if (seq !== pvSeq || r.status !== 200 || !hasEdits()) return;
     S.preview = r.j;
     if (S.mode === 'f' && S.tab === 'expenses') { const bar = document.getElementById('ceBar'); if (bar) keepAt(CE.last || pmSel(firstVisiblePm()), () => { bar.outerHTML = ceBar(S.data.cost, ceView(S.data.cost)); }); }
@@ -979,6 +1016,9 @@ function render() {
   m.innerHTML = S.mode === 'f' ? (S.tab === 'pension' ? pFPension(d) : S.tab === 'expenses' ? pFExpenses(d) : pFOverview(d))
     : (S.tab === 'pension' ? pTPension(d) : S.tab === 'expenses' ? pExpenses(d) : pOverview(d));
   if (S.mode === 'f' && S.tab === 'pension') scnUpdate();
+  const pe = document.getElementById('planEndTop'), dp = d.pension;
+  const wc = k => CE.d[k] && S.pvShown ? 'style="color:var(--warn)"' : '';
+  pe.innerHTML = dp && dp.plan_end_date ? `Plan <b ${wc('ps')}>${ddmm(dp.plan_start_date)}</b> → <b ${wc('pe')}>${ddmm(dp.plan_end_date)}</b> · ${yrsTo(dp.plan_end_date).toFixed(1)} yrs to go` : '';
   const yrs = d.expense_years || [];
   document.getElementById('yearPick').innerHTML = S.mode !== 't' ? '' : yrs.length > 1 ? `<select id="yearSel" aria-label="Expense year">${yrs.map(y => `<option ${d.expenses && d.expenses.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>` : (d.expenses ? `<span class="small">Expenses ${d.expenses.year}</span>` : '');
   document.title = (S.env === 'prod' ? 'PROD · ' : 'DEV · ') + (S.mode === 'f' ? 'Forecast' : 'Tracking');
@@ -1034,6 +1074,27 @@ document.addEventListener('click', async e => {
     CE.lastRr = `button.pm[data-rr="${t.dataset.rr}"]`;
     if (!hasEdits()) S.preview = null; else askPreview();
     keepAt(CE.lastRr, render); return;
+  }
+  if (t.dataset.dk) {                   // plan start / end date: a year earlier or later
+    const k = t.dataset.dk, p = S.data.pension, saved = p[DC[k].field], cur = CE.d[k] || saved, y = +cur.slice(0, 4) + (+t.dataset.d);
+    const other = k === 'ps' ? (CE.d.pe || p.plan_end_date) : (CE.d.ps || p.plan_start_date);
+    const sYear = iso => +iso.slice(0, 4) - 1;      // the year whose 31 Dec values start the plan
+    const cand = k === 'ps' ? addMonths(cur, 6 * (+t.dataset.d)) : y + cur.slice(4);
+    if (k === 'ps' ? sYear(cand) >= +other.slice(0, 4) : y <= sYear(other)) return;           // the plan needs at least one year
+    if (y < 2000 || y > 2100) return;
+    const v = cand;
+    CE.env = S.env; if (v === saved) delete CE.d[k]; else CE.d[k] = v; delete CE.dErr[k];
+    CE.lastRr = `button.pm[data-dk="${k}"][data-d="${t.dataset.d}"]`;
+    if (!hasEdits()) S.preview = null; else askPreview();
+    keepAt(CE.lastRr, render); return;
+  }
+  if (t.dataset.dreset) { const k = t.dataset.dreset; delete CE.d[k]; delete CE.dErr[k]; if (!hasEdits()) S.preview = null; else askPreview(); keepAt('#dc-' + k, render); return; }
+  if (t.dataset.dsave) {
+    const k = t.dataset.dsave; CE.dBusy[k] = true; keepAt('#dc-' + k, render);
+    const r = await api('/api/pension/setting', {env: S.env, name: DC[k].name, value: CE.d[k]}); CE.dBusy[k] = false;
+    if (r.j && r.j.ok) { delete CE.d[k]; delete CE.dErr[k]; if (!hasEdits()) S.preview = null; const y = window.scrollY; await load(); window.scrollTo(0, y); }
+    else { CE.dErr[k] = (r.j && r.j.error) || 'Could not save'; keepAt('#dc-' + k, render); }
+    return;
   }
   if (t.id === 'rrReset') { CE.rr = null; CE.rrErr = ''; if (!hasEdits()) S.preview = null; else askPreview(); keepAt('#rrCard', render); return; }
   if (t.id === 'rrSave') {

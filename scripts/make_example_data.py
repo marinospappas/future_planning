@@ -63,8 +63,8 @@ def instructions(wb, lines):
 
 # ------------------------------------------------------------------ pension workbook
 PENSION_SETTINGS = [
-    ("Plan_Start_Year", None, "Year whose year-end values (Capital sheet) are the starting point"),
-    ("Horizon_Years", 30, "How many years the money must last"),
+    ("Plan_Start_Date", None, "The day the plan starts (e.g. 01.01.2027): its first year of withdrawals; the start values are those of 31 Dec the year before"),
+    ("Plan_End_Date", None, "The date the money must last until (e.g. 31.12.2056): the plan runs to the end of that year"),
     ("Annual_Spending_Plan", None, "Planned spending per year incl. taxes, today's CHF (from the expense budget)"),
     ("Annual_Income", 0, "Other regular income per year in today's CHF, on top of the Pensions sheet (usually 0)"),
     ("Real_Return_pct", 4, "Expected return of the GROWTH holdings after inflation and fund costs, % a year (only Growth earns it)"),
@@ -154,13 +154,16 @@ def pension_workbook(path, example):
     wb = Workbook()
     st = [list(r) for r in PENSION_SETTINGS]
     if example:
-        vals = {"Plan_Start_Year": 2026, "Annual_Spending_Plan": 84000, "Net_Taxable_Income": 45000}
+        vals = {"Plan_Start_Date": dt.date(2027, 1, 1), "Plan_End_Date": dt.date(2056, 12, 31), "Annual_Spending_Plan": 84000, "Net_Taxable_Income": 45000}
         for r in st:
             if r[0] in vals:
                 r[1] = vals[r[0]]
     ws = sheet(wb, "Settings", ["Setting", "Value", "Note"], st, {"Setting": 24, "Value": 14, "Note": 90}, first=True)
     for row in ws.iter_rows(min_row=2, min_col=3, max_col=3):
         row[0].font = NOTE
+    for row in ws.iter_rows(min_row=2, max_col=2):
+        if row[0].value in ("Plan_End_Date", "Plan_Start_Date"):
+            row[1].number_format = "dd.mm.yyyy"
 
     amounts = {"Swiss Pension": 18000, "UK Pension 1": 14000, "UK Pension 2": 9000, "Greek Pension": 8400} if example else {}
     ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note", "Person"],

@@ -586,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
             for k, v in (body.get("settings") or {}).items() if isinstance(body.get("settings"), dict) else []:
                 if k in ("Real_Return_pct",) and isinstance(v, (int, float)) and -5 <= v <= 15:
                     st[k] = float(v)
+                elif k in ("Plan_End_Date", "Plan_Start_Date") and isinstance(v, str) and _date(v):
+                    st[k] = _date(v).isoformat()
             year = body.get("year")
             try:
                 return self._send(build(env, int(year) if str(year or "").isdigit() else None, ov, st))

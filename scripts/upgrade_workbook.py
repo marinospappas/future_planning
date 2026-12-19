@@ -62,11 +62,28 @@ def upgrade(path):
 
     st = wb["Settings"]
     have = {str(r[0].value).strip() for r in st.iter_rows(min_row=2) if r[0].value}
+    cur = {str(r[0].value).strip(): r for r in st.iter_rows(min_row=2) if r[0].value}
     for key, val, note in PENSION_SETTINGS:
         if key not in have:
+            if key == "Plan_Start_Date" and "Plan_Start_Year" in cur:   # the start year becomes a date: same start
+                import datetime as dt
+                try:
+                    val = dt.datetime(int(cur["Plan_Start_Year"][1].value) + 1, 1, 1)
+                except (TypeError, ValueError):
+                    val = None
+                cur["Plan_Start_Year"][2].value = "Not used any more: Plan_Start_Date replaces it (you can delete this line)"
+            if key == "Plan_End_Date" and "Horizon_Years" in cur:   # the horizon becomes a date: same end as before
+                import datetime as dt
+                try:
+                    val = dt.datetime(int(cur["Plan_Start_Year"][1].value) + int(cur["Horizon_Years"][1].value), 12, 31)
+                except (KeyError, TypeError, ValueError):
+                    val = None
+                cur["Horizon_Years"][2].value = "Not used any more: Plan_End_Date replaces it (you can delete this line)"
             st.append([key, val, note])
             st.cell(row=st.max_row, column=3).font = NOTE
-            done.append(f"Settings: added {key}" + (f" = {val}" if val is not None else " (left blank: see its note)"))
+            if key in ("Plan_End_Date", "Plan_Start_Date"):
+                st.cell(row=st.max_row, column=2).number_format = "dd.mm.yyyy"
+            done.append(f"Settings: added {key}" + (f" = {val:%d.%m.%Y}" if hasattr(val, "strftime") else f" = {val}" if val is not None else " (left blank: see its note)"))
 
     if "Pensions" not in wb.sheetnames:
         ws = sheet(wb, "Pensions", ["Pension", "Currency", "Annual_Amount", "Start_Date", "End_Date", "Inflation_Linked", "Note", "Person"],

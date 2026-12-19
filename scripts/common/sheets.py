@@ -109,6 +109,11 @@ def to_date(x):
         return x.date()
     if isinstance(x, dt.date):
         return x
+    if isinstance(x, str) and len(x.strip()) >= 10 and x.strip()[4] == "-":   # 2027-07-01: year first, never day first
+        try:
+            return dt.date.fromisoformat(x.strip()[:10])
+        except ValueError:
+            pass
     try:
         return pd.to_datetime(x, dayfirst=True).date()
     except (ValueError, TypeError):
